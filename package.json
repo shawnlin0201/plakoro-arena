@@ -1,7 +1,7 @@
 {
   "name": "plakoro-battle-vue",
   "private": true,
-  "version": "0.15.0",
+  "version": "0.16.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,11 +9,11 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "fetch-data": "node scripts/fetch-data.mjs",
     "fetch-product-images": "node scripts/fetch-product-images.mjs",
     "make-emblem-tile": "python3 scripts/make-emblem-tile.py",
     "build-handbook": "python3 scripts/build-handbook.py",
     "split-handbook": "python3 scripts/split-handbook-pdf.py",
+    "serve-handbook": "cd handbook-build/catalogues && python3 -m http.server 4801",
     "build-legal": "node scripts/build-legal.mjs"
   },
   "dependencies": {

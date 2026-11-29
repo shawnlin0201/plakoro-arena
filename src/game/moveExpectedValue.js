@@ -15,7 +15,7 @@
 // happens to match the defender's type.
 //
 // An effect type with no handler is reported through `notes` rather than silently valued at
-// zero, so a new card pulled in by `npm run fetch-data` surfaces as unsupported instead of
+// zero, so a newly added card surfaces as unsupported instead of
 // quietly skewing the numbers.
 import { CHARA_DIE_FACE_COUNT, canPayCost, enumerateRolls, payableCount } from './energyPayment'
 
@@ -295,8 +295,8 @@ function applyEffect(eff, state, env) {
     // Which energy gets counted is NOT the move's own type. It was on every card until
     // EBW02-049 ドラゴンバースト, a Fire-cost Dragon move that counts Lightning — so the type
     // is named in the effect (`DAMAGE_EXTRA_ENE_かみなり`) and read from there. The bare form
-    // still means "the move's own type", which is what the upstream rows in generated/ carry
-    // and what fetch-data will keep writing.
+    // still means "the move's own type", which is what every card printed before EBW02-049
+    // carries.
     case 'DAMAGE_EXTRA_ENE':
       state.damage += env.payingTypeMean(env.moveType) * value
       break
@@ -337,6 +337,17 @@ function applyEffect(eff, state, env) {
     case 'MOD_DICE-CHARADICE_ENEMY':
     case 'SPECIAL_BIND_WAZA':
       addTempo(state, type, value, env)
+      break
+    // 「このワザは失敗する」—— 角色骰翻到這幾面，這一下就不造成傷害。
+    //
+    // 它是從 default 掉下去的（只記一筆不支援的註記），所以失敗那一面照樣算滿額傷害：
+    // 火焰鳥的もえつきる 六面有三面失敗，期望傷害因此整整多算一倍。分支的權重一直是
+    // 對的，少的只是「這一支值多少」。
+    //
+    // 只歸零傷害，跟 effectQueue 的這個 case 一致：失敗的是打出去的那一下，之前種下的
+    // 控制效果不受影響 —— 卡面也沒說它們會一起消失。
+    case 'SPECIAL_MOVE_FAILS':
+      state.damage = 0
       break
     // Weakness is out of the model entirely, so suppressing it is already the default.
     case 'SPECIAL_IGNORE_WEAKNESS':
