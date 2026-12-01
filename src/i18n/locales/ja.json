@@ -26,7 +26,10 @@
     "prevTrack": "前の曲",
     "nextTrack": "次の曲",
     "play": "再生",
-    "pause": "一時停止"
+    "pause": "一時停止",
+    "exportNeedsLoginTitle": "会員登録が必要です",
+    "exportNeedsLoginDesc": "この機能は会員登録が必要です。",
+    "exportNeedsLoginCta": "ログインする"
   },
   "dataErrors": {
     "network": "通信エラーが発生しました: {message}",
@@ -60,6 +63,7 @@
     "group": {
       "starter": "スターター",
       "expedition": "エクスペディション",
+      "evolution": "進化",
       "other": "その他"
     },
     "empty": "選択できるポケモンがありません。データベースにキャラクターが登録されているかご確認ください。",
@@ -429,6 +433,7 @@
   },
   "credit": {
     "sources": "データと画像は beymetchannel/PlakoroBattle、BANDAI HOBBY SITE およびプラコロ公式特設サイトより。参考用です。",
+    "own": "本サイトのインターフェース、訳語、分析結果および手帳の内容は PLAKORO ARENA に帰属します。引用の際は出典を明記し、出典表示を削除しないでください。",
     "rights": "©Pokémon. ©Nintendo/Creatures Inc./GAME FREAK inc.　商品画像の著作権は BANDAI SPIRITS CO., LTD. に帰属します。"
   },
   "storeInfo": {

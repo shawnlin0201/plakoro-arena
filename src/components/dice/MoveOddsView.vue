@@ -33,12 +33,22 @@ const selectedCharacter = computed(() =>
 // How many times each die gets rolled. Some game rules let a player roll a die more than
 // once, and it's the player's own call how many times each one goes — not just an on/off
 // switch — so this is a per-die count, defaulting to 1 each (i.e. today's normal roll).
-const diceCounts = ref([1, 1, 1])
+// 每一顆骰要擲幾次。長度跟著骰組走，不是寫死三格 —— 骰組的顆數是玩家可以改的，而
+// 這份陣列短了的話，多出來的那幾顆 counts[i] 是 undefined，expandDiceByCounts 的迴圈
+// 一次都不跑：骰子明明組了五顆，機率卻是照三顆算的，而畫面上沒有任何地方會說。
+const diceCounts = ref([])
+const diceSlots = computed(() => props.sets.reduce((m, s) => Math.max(m, s.dice.length), 0))
+watch(diceSlots, n => {
+  const cur = diceCounts.value
+  // 既有的次數留著，新長出來的預設擲一次。
+  diceCounts.value = Array.from({ length: n }, (_, i) => (cur[i] === undefined ? 1 : cur[i]))
+}, { immediate: true })
+
 const activeCount = computed(() => diceCounts.value.reduce((a, b) => a + b, 0))
 
 // Each extra roll multiplies the outcome space by 6 (enumerateRolls is 6^n), so the per-die
-// and total caps keep worst case (all 3 dice at MAX_PER_DIE) at 6^9 ≈ 10M — comfortably fast
-// for a single synchronous pass, even doubled for a 2-set comparison.
+// and total caps keep the worst case at 6^9 ≈ 10M — comfortably fast for a single synchronous
+// pass, even doubled for a 2-set comparison.
 const MAX_PER_DIE = 4
 const MAX_TOTAL = 9
 
@@ -61,7 +71,10 @@ const hasCompare = computed(() => props.sets.length > 1)
 function expandDiceByCounts(dice, counts) {
   const expanded = []
   dice.forEach((die, i) => {
-    for (let n = 0; n < counts[i]; n++) expanded.push(die)
+    // counts 短於 dice 時預設擲一次，而不是悄悄把那顆骰當成不存在。上面的 watch 已經
+    // 讓兩者等長，這裡是最後一道保險 —— 這個 bug 的症狀是一個看起來很正常的機率。
+    const n = counts[i] === undefined ? 1 : counts[i]
+    for (let k = 0; k < n; k++) expanded.push(die)
   })
   return expanded
 }
@@ -259,8 +272,28 @@ function oddsText(payable, total) {
 // 吃的是一組機率而不是一整列，因為骰子階梯要用同一份寫法把每一階都印成這個樣子 ——
 // 階梯只印招式本身的成功率的話，「多帶一顆骰幫了多少」只回答得了一半：卡片下半部那
 // 幾條角色骰效果，才是多數招式真正在等的東西。
-function successText(moveOdds, charaOddsList) {
-  const parts = [oddsText(moveOdds.payable, moveOdds.total)]
+// 進化チャンス！ 那一類：招式本身的成敗不看能量，看進化骰。能量費用是空的，所以
+// payable === total，照能量那條路印就會變成「成功率 100%」—— 那不是算出來的。
+//
+// 進化骰出進化面是 2/3，上半部直接印它。下半部的角色骰不跟它相乘：卡面寫明「進化骰
+// 失敗也同樣進行」，那一條是獨立的 1/6。
+const EVOLVE_DIE_ODDS = { payable: 2, total: 3 }
+
+// 期望效益這一欄則整格留白。這張卡換掉的是整隻角色 —— 新的 HP、新的招式表、外加一個
+// 自己的回合 —— 那個價值不在「這一張招值多少」這個模型裡，暫時也不打算放進來。
+//
+// 不印 0.0 是因為引擎的 NOTE_UNKNOWN 在這個畫面上沒有對應的標籤（NOTE_LABEL_KEYS
+// 沒有 unknown 這一條），印出來就是一個不會自己喊話的零，看起來跟「算過了，不值錢」
+// 完全一樣。一槓至少分得出「沒算」和「算出來是零」。
+const NOT_SCORED = '—'
+function isEvolveCard(mv) {
+  return mv.effectType === 'SPECIAL_EVOLVE'
+}
+
+function successText(moveOdds, charaOddsList, evolveCard) {
+  const parts = [evolveCard
+    ? oddsText(EVOLVE_DIE_ODDS.payable, EVOLVE_DIE_ODDS.total)
+    : oddsText(moveOdds.payable, moveOdds.total)]
   charaOddsList.forEach(charaOdds => {
     const j = jointOdds(moveOdds, charaOdds)
     parts.push(oddsText(j.payable, j.total))
@@ -397,7 +430,8 @@ const moveRows = computed(() => {
       noteKeys: noteKinds.map(kind => NOTE_LABEL_KEYS[kind]).filter(Boolean),
       // 角色骰自己的面數，與能量骰無關 —— 每一組骰、每一階骰數都是同一份，聯合機率在
       // 要印的時候才跟當下那組成功率相乘。
-      charaOddsList: mv.chara.map(ce => charaEffectOdds(ce.orientations))
+      charaOddsList: mv.chara.map(ce => charaEffectOdds(ce.orientations)),
+      isEvolveCard: isEvolveCard(mv)
     }
   })
   // 並排的兩組骰只能有一個順序，照哪一組由玩家挑（預設 A，比較本來就是以它為基準）。
@@ -696,13 +730,13 @@ async function exportImage() {
                   <span style="font-size:0.5625rem; font-weight:800; color:var(--sub); flex-shrink:0;">{{ t('diceBuilder.moveOdds.successRate') }}</span>
                   <!-- the move's own success rate, joined with one more figure per character-die
                        effect it has (joint with that effect actually landing too) -->
-                  <span :style="{ fontSize: '0.8125rem', fontWeight: 900, whiteSpace: showCounts ? 'normal' : 'nowrap', color: o.payable === 0 ? 'var(--line)' : 'var(--ink)' }">{{ successText(row.odds[si], row.charaOddsList) }}</span>
+                  <span :style="{ fontSize: '0.8125rem', fontWeight: 900, whiteSpace: showCounts ? 'normal' : 'nowrap', color: o.payable === 0 ? 'var(--line)' : 'var(--ink)' }">{{ successText(row.odds[si], row.charaOddsList, row.isEvolveCard) }}</span>
                 </div>
 
                 <!-- the headline figure: what the move is worth per cast -->
                 <div style="display:flex; align-items:baseline; gap:0.25rem; min-width:0;">
                   <span style="font-size:0.5625rem; font-weight:800; color:var(--sub); flex-shrink:0;">{{ t('diceBuilder.moveOdds.expectedValue') }}</span>
-                  <span :style="{ fontSize: '0.8125rem', fontWeight: 900, whiteSpace: 'nowrap', color: row.evs[si].ev === 0 ? 'var(--line)' : 'var(--ink)' }">{{ evText(row.evs[si].ev) }}</span>
+                  <span :style="{ fontSize: '0.8125rem', fontWeight: 900, whiteSpace: 'nowrap', color: row.isEvolveCard || row.evs[si].ev === 0 ? 'var(--line)' : 'var(--ink)' }">{{ row.isEvolveCard ? NOT_SCORED : evText(row.evs[si].ev) }}</span>
                 </div>
               </div>
             </div>
@@ -715,9 +749,9 @@ async function exportImage() {
                 <template v-for="(result, si) in step.perSet" :key="si">
                   <span v-if="hasCompare" class="odds-ramp-set">{{ setLabels[si] }}</span>
                   <span :class="['odds-ramp-pct', { nil: result.odds.payable === 0 }]">
-                    {{ successText(result.odds, row.charaOddsList) }}
+                    {{ successText(result.odds, row.charaOddsList, row.isEvolveCard) }}
                   </span>
-                  <span :class="['odds-ramp-ev', { nil: clean(result.ev) === 0 }]">{{ evText(result.ev) }}</span>
+                  <span :class="['odds-ramp-ev', { nil: row.isEvolveCard || clean(result.ev) === 0 }]">{{ row.isEvolveCard ? NOT_SCORED : evText(result.ev) }}</span>
                 </template>
               </div>
             </div>
