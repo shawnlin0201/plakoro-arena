@@ -2,83 +2,122 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { exportElementAsPng } from '../data/exportImage'
+import { typeChipColor } from '../data/constants'
 import { CONCAVE_TYPES, CONVEX_TYPES } from '../game/diceParts'
 import {
-  TYPE_TO_ZH, isReleased, productParts, releaseIsMonthOnly
+  CATEGORY_ORDER, TYPE_TO_ZH, isReleased, productParts, releaseIsMonthOnly
 } from '../data/productParts'
 import ChipIcon from './dice/ChipIcon.vue'
 
 const emit = defineEmits(['back'])
 const { t } = useI18n()
 
-// 分類的順序寫死，不是從資料裡推出來的：啟程 → 探險 → DX 是由小到大，而一份「我該
-// 買什麼」的清單照這個順序讀才有意義。資料裡出現沒列到的分類時排在最後，不會消失。
-const CATEGORY_ORDER = ['starter', 'expedition01', 'expedition02', 'dx']
+// 分類順序跟分類本身放在一起（productParts.js）。資料裡出現沒列到的分類時排在最後，
+// 不會消失。
 
 /* ── 搜尋晶片 ────────────────────────────────────────────────────────────
    「我缺這一片，哪一盒有？」—— 這一頁本來只能靠一片一片掃過去找，而晶片欄有時候是
    二十幾片。
 
-   草稿與生效分成兩組狀態，而不是選了就馬上篩。選雙晶片要點兩下（見下），中間那一下
-   的狀態是「只選了一半」—— 邊選邊篩的話，清單會在兩次點擊之間先跳成一個沒人要的結
-   果。按下搜尋才生效，也讓人能先把條件湊齊再看。
+   條件做成一份清單，而不是「多選幾個單片＋一組雙片」：兩者混在一起的時候，畫面要同時
+   表達「選了哪些單片」和「雙片湊到哪一半」，而那兩種狀態長得不一樣，擠在同一排誰都讀
+   不懂自己現在選了什麼。清單只有一種東西 —— 一條就是一個條件，右上角的 × 就是拿掉它。
+
+   草稿與生效仍然分開：按下搜尋才套用並關窗。邊加邊篩的話，清單會在加第二個條件之前先
+   跳成一個沒人要的結果，而窗還開著根本看不到。
    ──────────────────────────────────────────────────────────────────── */
 const ALL_TYPES = [...CONVEX_TYPES, ...CONCAVE_TYPES]
 
 const showSearch = ref(false)
-// 草稿
-const pickSingles = ref([])
-const pickDualA = ref(null)
-const pickDualB = ref(null)
+// 草稿：開窗時從生效中的條件複製一份，這樣再打開看到的是「現在篩的是什麼」而不是空的
+const conditions = ref([])
 // 生效中
-const activeSingles = ref([])
-const activeDual = ref(null)
+const activeConditions = ref([])
+// 雙晶片的兩個槽。兩個都選到就自動加進清單並清空 —— 加錯一條，右上角的 × 一下就拿掉。
+const dualA = ref(null)
+const dualB = ref(null)
 
-function toggleSingle(ja) {
-  const i = pickSingles.value.indexOf(ja)
-  if (i >= 0) pickSingles.value.splice(i, 1)
-  else pickSingles.value.push(ja)
+// 一條條件的識別字串。單片是 'くさ'，雙片是排序過的 'あく+くさ' —— 跟 productParts 的
+// dual key 同一種寫法，比對的時候才對得上。
+function condKey(types) {
+  return [...types].sort().join('+')
 }
 
-// 雙晶片用兩個獨立的選擇器，不是在同一排點兩下 —— 「草＋草」是真的印出來的晶片
+// 同一種晶片可以加很多次，加五次就是「這盒要有五片火」。所以清單不去重，而每一條要有
+// 自己的 id —— 用 key 當 v-for 的 key 的話，五片火會被 Vue 當成同一個節點。
+let condSeq = 0
+
+function countOf(types) {
+  const k = condKey(types)
+  return conditions.value.filter(c => c.key === k).length
+}
+
+function addCondition(types) {
+  conditions.value.push({ id: ++condSeq, key: condKey(types), types: [...types] })
+}
+
+function removeCondition(id) {
+  conditions.value = conditions.value.filter(c => c.id !== id)
+}
+
+// 生效中的條件也拿得掉，而且是立刻重篩 —— 那一排就是「現在篩的是什麼」，在那裡按 ×
+// 想的是「不要這個條件了」，不是「開窗去改」。
+function removeActive(id) {
+  activeConditions.value = activeConditions.value.filter(c => c.id !== id)
+}
+
+// 雙晶片用兩個獨立的槽，不是在同一排點兩下 —— 「草＋草」是真的印出來的晶片
 // （見 productParts 的 RAW 註解），一排單選清單表達不了同一個型別選兩次。
 function pickDual(slot, ja) {
-  const ref_ = slot === 'a' ? pickDualA : pickDualB
-  ref_.value = ref_.value === ja ? null : ja
+  const target = slot === 'a' ? dualA : dualB
+  target.value = target.value === ja ? null : ja
+  if (dualA.value && dualB.value) {
+    addCondition([dualA.value, dualB.value])
+    dualA.value = null
+    dualB.value = null
+  }
 }
 
-const dualKey = computed(() => {
-  if (!pickDualA.value || !pickDualB.value) return null
-  return [pickDualA.value, pickDualB.value].sort().join('+')
-})
-// 只選了一半的雙晶片不算條件，但也不能當成「沒選」—— 那會讓搜尋靜悄悄地忽略使用者
-// 已經點下去的那一個。
-const dualHalfPicked = computed(() => !!pickDualA.value !== !!pickDualB.value)
-const canSearch = computed(() => (pickSingles.value.length > 0 || !!dualKey.value) && !dualHalfPicked.value)
-const filtering = computed(() => activeSingles.value.length > 0 || !!activeDual.value)
+function openSearch() {
+  conditions.value = activeConditions.value.map(c => ({ ...c }))
+  dualA.value = null
+  dualB.value = null
+  showSearch.value = true
+}
+
+const filtering = computed(() => activeConditions.value.length > 0)
 
 function runSearch() {
-  if (!canSearch.value) return
-  activeSingles.value = [...pickSingles.value]
-  activeDual.value = dualKey.value
+  activeConditions.value = conditions.value.map(c => ({ ...c }))
+  showSearch.value = false
 }
 
 function clearSearch() {
-  pickSingles.value = []
-  pickDualA.value = null
-  pickDualB.value = null
-  activeSingles.value = []
-  activeDual.value = null
+  conditions.value = []
+  activeConditions.value = []
+  dualA.value = null
+  dualB.value = null
 }
 
 // 條件之間是「而且」：選了火單片又選了火／水雙片，要找的是同時有這兩種的那一盒。
 // 「或」會把幾乎整份清單都留下來，等於沒篩。
+//
+// 同一條加了幾次就要有幾片：火加五次，找的是有五片以上火單晶片的盒子。所以比對之前先
+// 把相同的條件合併成「這一種要幾片」，而不是一條一條各自檢查「有沒有」—— 後者的話加
+// 五次跟加一次會篩出一模一樣的結果，而使用者明明點了五下。
+const requiredCounts = computed(() => {
+  const m = new Map()
+  for (const c of activeConditions.value) {
+    const hit = m.get(c.key)
+    if (hit) hit.n += 1
+    else m.set(c.key, { key: c.key, dual: c.types.length > 1, n: 1 })
+  }
+  return [...m.values()]
+})
 const visibleParts = computed(() => {
   if (!filtering.value) return productParts
-  return productParts.filter(p =>
-    activeSingles.value.every(ja => (p.single[ja] || 0) > 0) &&
-    (!activeDual.value || (p.dual[activeDual.value] || 0) > 0)
-  )
+  return productParts.filter(p => requiredCounts.value.every(r =>
+    ((r.dual ? p.dual[r.key] : p.single[r.key]) || 0) >= r.n))
 })
 
 const groups = computed(() => {
@@ -125,6 +164,16 @@ function halves(p) {
 }
 
 /*
+ * 進化骰的兩片蓋。跟能量蓋同一欄，但自己一段。
+ *
+ * 要分段是因為它們不通用：進化蓋鎖不上エネコロ，能量蓋也鎖不上進化骰。接在同一排會被
+ * 讀成「這盒多給了兩片蓋」，而那兩片湊不出任何一顆能量骰。晶片那欄是同樣的道理。
+ */
+function evoHalves(p) {
+  return pieces(p.evoDie?.halves, 'ev')
+}
+
+/*
  * 晶片分兩段：圓（單屬性）一段、方（雙屬性）另起一段，跟盒子裡分裝的方式一致。
  *
  * 分開是因為這兩種是不同的東西，而排在同一串裡時它們只差「有沒有斜線」——
@@ -140,6 +189,36 @@ function singles(p) {
 function duals(p) {
   return pieces(p.dual, 'd')
 }
+
+/*
+ * 進化骰插在中間四個槽的晶片。只有進化套組有（兩片蓋走 halves()）。
+ *
+ * 另起一段、而且標了字，是因為它跟上面那些晶片不通用 —— 進化面裝不進エネコロ，エネコロ
+ * 的晶片也裝不上進化骰。混在同一排會被讀成「這盒多給了四片晶片」，那是錯的。
+ *
+ * 空白面分開數，不走 ChipIcon：那個元件是去 image/ICON/ 撈該屬性的圖，而「空白」本來就
+ * 沒有圖可撈，硬塞只會得到一個破圖。它在實物上也真的是一面什麼都沒有的白面，所以就畫成
+ * 一塊空的格子。
+ */
+function evoFaces(p) {
+  const { 空白: _blank, ...marked } = p.evoDie?.chips || {}
+  return pieces(marked, 'e')
+}
+
+function evoBlanks(p) {
+  return p.evoDie?.chips?.['空白'] || 0
+}
+
+function hasEvoDie(p) {
+  return !!p.evoDie
+}
+
+// 空白面在實物上是一塊白底、斜著畫一道進化色的線。顏色從 constants 取，不在樣式表裡
+// 再抄一次 —— 抄第二份的那天，改了其中一邊就會對不起來。
+const blankFace = computed(() => {
+  const c = typeChipColor('進化')
+  return { backgroundImage: `linear-gradient(135deg, transparent 42%, ${c} 42%, ${c} 58%, transparent 58%)` }
+})
 
 /*
  * 少到一眼數得完的時候就不分段。
@@ -213,8 +292,15 @@ onBeforeUnmount(() => dockObserver?.disconnect())
            那張圖走 —— 不然收到的人會把它當成全部的商品。 -->
       <div v-if="filtering" class="pi-active">
         <span class="pi-active-label">{{ t('productInfo.searchActive') }}</span>
-        <ChipIcon v-for="ja in activeSingles" :key="`a${ja}`" :types="[ja]" :size="1.125" />
-        <ChipIcon v-if="activeDual" :types="activeDual.split('+')" :size="1.125" />
+        <span v-for="c in activeConditions" :key="c.id" class="pi-cond">
+          <ChipIcon :types="c.types" :size="1.375" />
+          <button
+            type="button"
+            class="pi-cond-x pi-cond-x-sm"
+            :aria-label="t('productInfo.searchRemove')"
+            @click="removeActive(c.id)"
+          >×</button>
+        </span>
       </div>
 
       <p v-if="!productParts.length" class="pi-empty">{{ t('productInfo.empty') }}</p>
@@ -242,8 +328,13 @@ onBeforeUnmount(() => dockObserver?.disconnect())
             </span>
 
             <span class="pi-c-halves">
-              <span v-if="!halves(p).length" class="pi-dash">—</span>
-              <ChipIcon v-for="h in halves(p)" :key="h.key" :types="h.types" :size="1.375" />
+              <span v-if="!halves(p).length && !evoHalves(p).length" class="pi-dash">—</span>
+              <span v-if="halves(p).length" class="pi-halves-row">
+                <ChipIcon v-for="h in halves(p)" :key="h.key" :types="h.types" :size="1.375" />
+              </span>
+              <span v-if="evoHalves(p).length" class="pi-halves-row pi-evo">
+                <ChipIcon v-for="h in evoHalves(p)" :key="h.key" :types="h.types" :size="1.375" />
+              </span>
             </span>
 
             <span class="pi-c-chips">
@@ -266,6 +357,10 @@ onBeforeUnmount(() => dockObserver?.disconnect())
                   :size="1.375"
                 />
               </span>
+              <span v-if="hasEvoDie(p)" class="pi-chip-row pi-evo">
+                <ChipIcon v-for="c in evoFaces(p)" :key="c.key" :types="c.types" :size="1.375" />
+                <span v-for="n in evoBlanks(p)" :key="`b${n}`" class="pi-blank" :style="blankFace" />
+              </span>
             </span>
           </div>
         </div>
@@ -273,9 +368,31 @@ onBeforeUnmount(() => dockObserver?.disconnect())
     </div>
 
     <div ref="dockRef" class="pi-dock">
-      <!-- 面板開在畫面下緣，不是頁首：按鈕在這裡，面板就該長在這裡。開在上面的話，
-           在手機上點完按鈕還要先往回捲才看得到自己打開了什麼。 -->
-      <div v-if="showSearch" class="pi-search">
+      <div class="pi-foot">
+        <button class="btn secondary" @click="emit('back')">{{ t('common.back') }}</button>
+        <button class="btn secondary" :disabled="exporting" @click="exportImage">
+          {{ exporting ? t('productInfo.exporting') : t('productInfo.exportImage') }}
+        </button>
+        <button class="btn secondary" :class="{ on: filtering }" @click="openSearch">
+          {{ t('productInfo.searchChip') }}
+        </button>
+        <!-- 清除坐在搜尋旁邊，不在窗裡：要清掉條件的時候想的是「回到完整清單」，
+             那不該先開一次窗才做得到。 -->
+        <button v-if="filtering" class="btn secondary" @click="clearSearch">
+          {{ t('productInfo.searchClear') }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 搜尋開在 modal，不是貼在畫面下緣的面板：條件清單會長高，而面板愈長，底下被蓋住
+         的商品就愈多 —— 一邊挑條件一邊看不到自己在篩什麼。 -->
+    <div v-if="showSearch" class="modal-overlay" style="z-index:400;" @click.self="showSearch = false">
+      <div class="modal-sheet pi-smodal">
+        <div class="pi-shead">
+          <span class="modal-title pi-stitle">{{ t('productInfo.searchChip') }}</span>
+          <button type="button" class="pi-sx" :aria-label="t('common.close')" @click="showSearch = false">×</button>
+        </div>
+
         <div class="pi-srow">
           <span class="pi-slabel">{{ t('productInfo.part.single') }}</span>
           <span class="pi-schips">
@@ -284,10 +401,9 @@ onBeforeUnmount(() => dockObserver?.disconnect())
               :key="`s${ja}`"
               type="button"
               class="pi-pick"
-              :class="{ on: pickSingles.includes(ja) }"
-              :aria-pressed="pickSingles.includes(ja)"
-              @click="toggleSingle(ja)"
-            ><ChipIcon :types="[ja]" :size="1.25" /></button>
+              :class="{ on: countOf([ja]) > 0 }"
+              @click="addCondition([ja])"
+            ><ChipIcon :types="[ja]" :size="1.25" /><em v-if="countOf([ja]) > 1" class="pi-pick-n">{{ countOf([ja]) }}</em></button>
           </span>
         </div>
 
@@ -301,40 +417,38 @@ onBeforeUnmount(() => dockObserver?.disconnect())
                 :key="`${slot}${ja}`"
                 type="button"
                 class="pi-pick"
-                :class="{ on: (slot === 'a' ? pickDualA : pickDualB) === ja }"
-                :aria-pressed="(slot === 'a' ? pickDualA : pickDualB) === ja"
+                :class="{ on: (slot === 'a' ? dualA : dualB) === ja }"
+                :aria-pressed="(slot === 'a' ? dualA : dualB) === ja"
                 @click="pickDual(slot, ja)"
               ><ChipIcon :types="[ja]" :size="1.25" /></button>
-            </span>
-            <span v-if="dualKey" class="pi-spreview">
-              <span class="pi-sarrow">→</span>
-              <ChipIcon :types="dualKey.split('+')" :size="1.5" />
             </span>
           </span>
         </div>
 
-        <div class="pi-shint">
-          {{ dualHalfPicked ? t('productInfo.searchDualBoth') : t('productInfo.searchAnd') }}
+        <div class="pi-srow pi-slist">
+          <span class="pi-slabel">{{ t('productInfo.searchList') }}</span>
+          <span v-if="!conditions.length" class="pi-sempty">{{ t('productInfo.searchListEmpty') }}</span>
+          <span v-else class="pi-schips">
+            <span v-for="c in conditions" :key="c.id" class="pi-cond">
+              <ChipIcon :types="c.types" :size="1.75" />
+              <button
+                type="button"
+                class="pi-cond-x"
+                :aria-label="t('productInfo.searchRemove')"
+                @click="removeCondition(c.id)"
+              >×</button>
+            </span>
+          </span>
         </div>
 
+        <div class="pi-shint">{{ t('productInfo.searchAnd') }}</div>
+
         <div class="pi-sfoot">
-          <button class="btn" :disabled="!canSearch" @click="runSearch">
-            {{ t('productInfo.searchRun') }}
-          </button>
-          <button v-if="filtering" class="btn secondary" @click="clearSearch">
+          <button class="btn" @click="runSearch">{{ t('productInfo.searchRun') }}</button>
+          <button v-if="conditions.length" class="btn secondary" @click="clearSearch">
             {{ t('productInfo.searchClear') }}
           </button>
         </div>
-      </div>
-
-      <div class="pi-foot">
-        <button class="btn secondary" @click="emit('back')">{{ t('common.back') }}</button>
-        <button class="btn secondary" :disabled="exporting" @click="exportImage">
-          {{ exporting ? t('productInfo.exporting') : t('productInfo.exportImage') }}
-        </button>
-        <button class="btn secondary" :class="{ on: showSearch }" @click="showSearch = !showSearch">
-          {{ t('productInfo.searchChip') }}
-        </button>
       </div>
     </div>
   </div>
@@ -439,10 +553,18 @@ onBeforeUnmount(() => dockObserver?.disconnect())
 /* 蓋子固定三個一排。一顆骰子是三凸三凹，排成三個一列時上面那列就是凸、下面那列就
    是凹 —— 版面自己把那件事說完了，不必再加標籤。用 grid 而不是讓它自己換行：換行
    的位置會跟著字級與邊距飄，而「三個一排」是這一欄要表達的意思，不是剛好的結果。 */
+/* 外層只管把「能量蓋」和「進化骰的蓋」上下疊起來；三欄排版交給裡面那一段。 */
 .pi-c-halves {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.pi-halves-row {
   display: grid;
   grid-template-columns: repeat(3, max-content);
-  align-content: center;
+  gap: 0.1875rem;
   justify-content: start;
 }
 
@@ -473,6 +595,11 @@ onBeforeUnmount(() => dockObserver?.disconnect())
 
 
 
+.pi-evo { align-items: center; gap: 0.1875rem; margin-top: 0.25rem;
+  padding-top: 0.25rem; border-top: 0.0625rem dotted var(--line); }
+/* 進化骰的空白面。沒有圖示可以撈 —— 實物上就是白底斜一道進化色的線，照著畫。 */
+.pi-blank { width: 1.375rem; height: 1.375rem; border-radius: 0.3125rem; flex: none;
+  border: 0.0625rem solid rgba(0, 0, 0, 0.18); background-color: #fff; }
 .pi-dash { font-size: 0.625rem; color: var(--sub); }
 
 
@@ -509,13 +636,67 @@ onBeforeUnmount(() => dockObserver?.disconnect())
 
 /* 搜尋面板。自己捲：九個型別 ×3 排在窄螢幕上會比半個畫面還高，而底下的搜尋鍵不能
    被擠出視窗外 —— 那是整個面板唯一一定要按得到的東西。 */
-.pi-search {
-  width: 100%;
-  max-width: 34rem;
-  margin: 0 auto;
-  padding: 0.5rem 0.625rem 0;
-  max-height: 50vh;
-  overflow-y: auto;
+/* 搜尋窗。沿用全站的 .modal-overlay / .modal-sheet，只補這一頁自己的寬度與標題列。 */
+.pi-smodal { max-width: 34rem; }
+
+.pi-shead { position: relative; display: flex; align-items: center; justify-content: center; }
+.pi-stitle { margin-bottom: 0.5rem; }
+.pi-sx {
+  position: absolute;
+  right: 0;
+  top: -0.125rem;
+  border: none;
+  background: none;
+  font-size: 1.375rem;
+  line-height: 1;
+  font-weight: 700;
+  color: var(--sub);
+  cursor: pointer;
+  padding: 0 0.25rem;
+}
+
+/* 一條條件：晶片本身，右上角一顆 ×。× 疊在晶片的角上而不是排在旁邊 —— 排旁邊的話
+   一條條件會佔掉兩個晶片的寬度，清單長一點就換行換得很碎。 */
+.pi-slist { align-items: flex-start; }
+/* 篩選條件那排的 × 小一號：那排是給人看「現在篩什麼」的，不是操作面板。 */
+.pi-cond-x-sm { width: 0.8125rem; height: 0.8125rem; font-size: 0.5625rem; }
+/* 同一種加超過一次才標數字。只加一次的時候，外框已經說完了。 */
+.pi-pick-n {
+  position: absolute;
+  right: -0.125rem;
+  top: -0.1875rem;
+  min-width: 0.75rem;
+  height: 0.75rem;
+  padding: 0 0.125rem;
+  border-radius: 0.375rem;
+  background: #1F1F1D;
+  color: #fff;
+  font-size: 0.5rem;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 0.75rem;
+  text-align: center;
+}
+.pi-sempty { font-size: 0.6875rem; color: var(--sub); padding: 0.25rem 0; }
+.pi-cond { position: relative; display: inline-flex; padding: 0.25rem 0.25rem 0 0; }
+.pi-cond-x {
+  position: absolute;
+  top: -0.0625rem;
+  right: -0.0625rem;
+  width: 0.9375rem;
+  height: 0.9375rem;
+  border-radius: 50%;
+  border: 0.0625rem solid var(--bg);
+  background: #1F1F1D;
+  color: #fff;
+  font-size: 0.625rem;
+  line-height: 1;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* 左邊是分類、右邊是選項 —— 跟上面那張清單同一種欄位骨架，讀起來才像同一頁。 */
@@ -556,12 +737,10 @@ onBeforeUnmount(() => dockObserver?.disconnect())
   flex-shrink: 0;
 }
 
-.pi-spreview { display: flex; align-items: center; gap: 0.25rem; padding-left: 0.75rem; }
-.pi-sarrow { font-size: 0.6875rem; font-weight: 800; color: var(--sub); }
-
 /* 晶片本身就是按鈕。外框是唯一的選取記號 —— 晶片的顏色已經被型別佔用了，再拿顏色
    表示「選中」會跟型別搶同一個管道。 */
 .pi-pick {
+  position: relative;
   display: block;
   padding: 0.0625rem;
   border: 0.125rem solid transparent;

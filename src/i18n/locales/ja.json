@@ -475,6 +475,7 @@
       "starter": "スターターセット",
       "expedition01": "エクスペディション EBC01",
       "expedition02": "エクスペディション EBC02",
+      "evolution": "進化セット",
       "dx": "DX セット"
     },
     "part": {
@@ -485,7 +486,7 @@
     },
     "releaseOn": "{date} 発売",
     "colName": "キャラ",
-    "colHalves": "半球",
+    "colHalves": "上下キャップ",
     "colChips": "チップ",
     "exportImage": "画像を書き出す",
     "exporting": "書き出し中…",
@@ -495,7 +496,9 @@
     "searchActive": "絞り込み",
     "searchEmpty": "すべての条件を満たす商品はありません。",
     "searchAnd": "すべての条件を同時に満たす商品を表示します。",
-    "searchDualBoth": "角チップは2タイプとも選ぶと条件になります。"
+    "searchList": "検索リスト",
+    "searchListEmpty": "まだ条件がありません。上のチップを押して追加してください。",
+    "searchRemove": "この条件を外す"
   },
   "diceBuilder": {
     "title": "ダイス組立シミュレーター",

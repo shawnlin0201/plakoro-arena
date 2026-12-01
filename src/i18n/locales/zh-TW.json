@@ -475,6 +475,7 @@
       "starter": "啟程套組",
       "expedition01": "探險 EBC01",
       "expedition02": "探險 EBC02",
+      "evolution": "進化套組",
       "dx": "DX 套組"
     },
     "part": {
@@ -485,7 +486,7 @@
     },
     "releaseOn": "{date} 上市",
     "colName": "角色",
-    "colHalves": "蓋子",
+    "colHalves": "骰子上下蓋",
     "colChips": "晶片",
     "exportImage": "匯出圖片",
     "exporting": "匯出中…",
@@ -495,7 +496,9 @@
     "searchActive": "篩選條件",
     "searchEmpty": "沒有同時符合這些條件的商品。",
     "searchAnd": "列出同時具備所有條件的商品。",
-    "searchDualBoth": "雙晶片要選滿兩個屬性才算一個條件。"
+    "searchList": "搜尋清單",
+    "searchListEmpty": "還沒加入條件。點上面的晶片加進來。",
+    "searchRemove": "移除這個條件"
   },
   "diceBuilder": {
     "title": "模擬組骰",
