@@ -180,7 +180,11 @@
     "adminSales": "手帳の売上",
     "adminCoupons": "クーポン",
     "adminNotice": "お知らせ管理",
-    "adminTicker": "ティッカー"
+    "adminTicker": "ティッカー",
+    "hpCounter": "HPカウンター",
+    "shareTool": "シェア",
+    "shareCopied": "コピーしました",
+    "shareFailed": "コピー失敗"
   },
   "admin": {
     "switchTitle": "アカウント管理",
@@ -1280,5 +1284,16 @@
       "status": "状態",
       "room": "部屋"
     }
+  },
+  "hp": {
+    "slot": "キャラ",
+    "reset": "全てリセット",
+    "resetConfirm": "もう一度",
+    "evolve": "進化 +30",
+    "evolveLeft": "あと {n} 回",
+    "down": "ひんし",
+    "single": "単",
+    "dual": "双",
+    "bannerToggle": "名札の向き"
   }
 }

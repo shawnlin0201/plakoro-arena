@@ -48,6 +48,7 @@ import { tapVersion } from './data/betaMode'
 import { refreshHandbookShop } from './data/handbookTiers'
 import ModeSelect from './components/ModeSelect.vue'
 import SoloApp from './components/solo/SoloApp.vue'
+import HpCounterApp from './components/hp/HpCounterApp.vue'
 import DiceBuilderApp from './components/dice/DiceBuilderApp.vue'
 import StoreInfoApp from './components/StoreInfoApp.vue'
 import ThemeCardApp from './components/ThemeCardApp.vue'
@@ -201,7 +202,10 @@ onBeforeUnmount(uninstallButtonSfx)
   <div id="stage">
     <div id="app">
       <PlayerChip v-if="mode === null" @open="openMode(isSignedIn ? 'profile' : 'login')" />
-      <GlobalTopBar />
+      <!-- 血量計算器把音量與語言搬進自己右下角那叢控制裡（見 HpCounterApp.vue）：
+           那一頁的右上角是對手那排角色的位置，而這兩顆是「我」在用的。這是唯一的
+           例外，所以判斷寫在這裡，不是寫進 GlobalTopBar 讓它去猜哪些模式該躲。 -->
+      <GlobalTopBar v-if="mode !== 'hpCounter'" />
       <MusicPlayer v-if="showMusicPlayer" />
       <button
         v-if="canExitToHome"
@@ -261,6 +265,8 @@ onBeforeUnmount(uninstallButtonSfx)
       </template>
 
       <DiceBuilderApp v-else-if="mode === 'diceBuilder'" :open-odds="modeRequest" @back="leaveMode()" />
+
+      <HpCounterApp v-else-if="mode === 'hpCounter'" @back="leaveMode()" />
 
       <StoreInfoApp v-else-if="mode === 'storeInfo'" @back="leaveMode()" />
       <ThemeCardApp v-else-if="mode === 'themeCards'" @back="leaveMode()" />
