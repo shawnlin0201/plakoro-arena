@@ -15,12 +15,8 @@
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import PlayerBanner from '../tournament/PlayerBanner.vue'
 import LanguageSwitcher from '../LanguageSwitcher.vue'
 import VolumeToggle from '../VolumeToggle.vue'
-import { currentIdentity, isSignedIn } from '../../data/currentPlayer'
-import { resolveTitle } from '../../data/assetCatalogue'
-import { asset } from '../../data/assetPath'
 import {
   HP_STEP,
   canEvolve, createFighter, evolutionsLeft, evolve,
@@ -203,35 +199,6 @@ function doReset() {
   theirs.value = theirs.value.map(resetFighter)
 }
 
-/* 名牌三段：朝對面 → 朝自己 → 收起來。
-   做成一顆按鈕輪流切，而不是三個選項，是因為這個角落只容得下一顆 —— 而且這三種
-   狀態本來就是一條線：先給別人看，想自己確認一下，看完就收起來把空間還給轉盤。 */
-const BANNER_MODES = ['away', 'toward', 'off']
-const bannerMode = ref('away')
-function cycleBanner() {
-  bannerMode.value = BANNER_MODES[(BANNER_MODES.indexOf(bannerMode.value) + 1) % BANNER_MODES.length]
-}
-
-const me = computed(() => ({
-  playerKey: currentIdentity.value.code ? `code:${currentIdentity.value.code}` : 'local',
-  name: currentIdentity.value.name || t('player.guest'),
-  code: currentIdentity.value.code,
-  avatar: currentIdentity.value.avatar,
-  background: currentIdentity.value.background,
-  title: resolveTitle(currentIdentity.value.titleId),
-  // 戰績刻意不帶：要拿到得多打一支排行榜 API，而這裡要回答的是「你是誰」，不是戰績。
-  // winRate 一定要明寫 null —— PlayerBanner 用 `!== null` 判斷要不要畫那一欄，傳
-  // undefined 的話會印出「勝率 undefined%」。
-  medals: { gold: 0, silver: 0, bronze: 0 },
-  events: 0,
-  winRate: null
-}))
-const bannerShown = computed(() => isSignedIn.value && bannerMode.value !== 'off')
-
-/* 桌邊有人問「這是什麼 app」的時候，用講的要講一串網址，用掃的只要把手機轉過去。
-   放在轉盤左邊而不是疊在上面：它是給別人掃的，不是給自己看的，不該跟血量搶中間。 */
-const qrSrc = asset('image/plakoro-url-qrcode.png')
-
 function slotLabel(i) {
   return `${t('hp.slot')} ${String(i + 1).padStart(2, '0')}`
 }
@@ -258,25 +225,11 @@ function slotLabel(i) {
       </button>
     </div>
 
-    <div class="hp-stage" :class="{ 'no-banner': !bannerShown }">
-      <!-- 網站 QR、名牌、控制全部疊在轉盤這一層上，而不是跟它分一排。
-           圓是「短邊決定」的，所以任何跟它並排的東西都直接從直徑上扣 —— QR 擺在旁邊
-           就少掉約 60px 的圓。疊上去則不花錢：圓是內接的，長螢幕上下、寬螢幕左右一定
-           有一段空白，而那段空白正好夠放這些東西。
-           代價是「短邊與長邊差不多」的螢幕上它們會靠近圓，所以下面把可按範圍收了外緣
-           （OUTER_LIMIT），空白那一帶按下去不會改血量。 -->
-      <!-- QR 與名牌疊成左上角的一落：QR 在上、名牌在下，兩張各自都是橫的。
-           兩個都在回答「這是什麼、我是誰」，疊在一起讀是一件事；分在畫面上下兩端
-           則要掃兩次。 -->
-      <div class="hp-id">
-        <img class="hp-qr" :src="qrSrc" alt="" loading="lazy" decoding="async">
-        <div v-if="bannerShown" class="hp-banner" :class="{ flipped: bannerMode === 'away' }">
-          <!-- lg 而不是預設尺寸：這張名牌是要給桌子對面的人讀的，閱讀距離跟拿在手上
-               完全不同，跟血量數字放大的理由是同一個。 -->
-          <PlayerBanner :nameplate="me" size="lg" />
-        </div>
-      </div>
-
+    <!-- 控制疊在轉盤這一層上，而不是跟它分一排。圓是「短邊決定」的，所以任何跟它並排
+         的東西都直接從直徑上扣；疊上去不花錢 —— 圓是內接的，角落本來就空著。
+         代價是空白那一帶也落在轉盤的感應範圍內，所以用 OUTER_LIMIT 把可按範圍收了外緣，
+         按空白不會改血量。 -->
+    <div class="hp-stage">
       <!-- 轉盤。touch-action: none 擋掉瀏覽器自己的捲動與下拉重新整理，不然在手機上
          往下拖會變成刷新頁面而不是扣血。 -->
     <div
@@ -322,26 +275,14 @@ function slotLabel(i) {
     <!-- 自己這一排，連同掛在它右上角的兩顆小控制。包一層是為了讓那兩顆能用
          `bottom: 100%` 貼在這一排的正上方 —— 用固定距離從畫面底部算的話，按鈕列
          的高度一變（例如換個語言字變兩行）就會疊在一起。 -->
-      <!-- 四顆控制貼右（角色 03 正上方），壓在轉盤層的最下緣。 -->
+      <!-- 三顆控制貼右（角色 03 正上方），壓在轉盤層的最下緣。 -->
       <div class="hp-lower">
 
-        <!-- 四顆排成 2×2 而不是一直排：疊成一column 有四個按鈕高，會把這一條撐到比
-             名牌還高，轉盤就被擠掉那一截。擠在同一角，還是同一叢。 -->
+        <!-- 橫排一列而不是疊成一欄：這三顆貼在轉盤下緣，而直放時圓的上下才是唯一的
+             空白，把它花在按鈕高度上等於跟圓搶。 -->
         <div class="hp-side">
           <button class="hp-side-btn" :class="{ on: dual }" @click="dual = !dual">
             {{ dual ? t('hp.dual') : t('hp.single') }}
-          </button>
-          <button
-            class="hp-side-btn icon"
-            :class="{ off: bannerMode === 'off' }"
-            :aria-label="t('hp.bannerToggle')"
-            @click="cycleBanner"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4.5 20.5c0-3.6 3.4-6 7.5-6s7.5 2.4 7.5 6" />
-            </svg>
           </button>
           <!-- 音量與語言在這一頁搬進來，右上角的 GlobalTopBar 同時收起（見 App.vue）。
                這一頁的右上角是對手那排角色，而這兩顆是「我」在用的。 -->
@@ -404,61 +345,15 @@ function slotLabel(i) {
 }
 
 /* ── 轉盤那一層：左邊 QR、右邊轉盤 ─────────────────────────────── */
-/* 轉盤獨佔這一整格，其他東西疊上去。grid 單格而不是 flex 一排 —— 排在一起的話，
-   每一個鄰居都從圓的直徑上扣。
-
-   上下的 padding 是替疊上去的那兩叢「留位子」。看起來跟「不要擠壓圓」矛盾，其實不會：
-   圓取的是這一格的短邊，而高螢幕上短邊是寬度 —— 把高度讓掉一段，圓一點都不會變小。
-   只有在高度真的變成短邊（小螢幕、橫放）時這段 padding 才開始生效，而那正是沒讓位
-   就會把圓蓋住的時候。320×568 上原本名牌會壓在環的左上弧上，就是因為那裡的空白只有
-   72px，而 QR 加名牌疊起來有 108px。 */
+/* 轉盤獨佔這一整格，一點 padding 都沒有 —— 圓的上限永遠是上下兩排角色之間那一段，
+   頂到哪就是哪。疊上去的東西一律不准叫它讓位：上一版用 padding 替名牌留位子，320×568
+   上圓就從 258 掉到 204。現在疊上去的只剩右下角那三顆小鈕，角落本來就空著，兩邊都
+   不必讓。 */
 .hp-stage {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  --qr-h: clamp(2.25rem, 13vw, 4rem);
-  --id-h: calc(var(--qr-h) + 0.375rem + 4.5rem);
-  /* 控制是 2×2：兩排 1.75rem 加中間 0.25rem，再加它自己跟下排之間的 0.375rem。 */
-  --ctrl-h: 4.125rem;
-}
-/* 名牌收起來時只要留 QR 的位子，圓就能拿回那一段。 */
-.hp-stage.no-banner { --id-h: var(--qr-h); }
-
-/* 只有直放才留位子。
-   橫放時短邊是高度，圓由高度決定，左右反而空一大片 —— 那兩叢自然就站在圓的兩側，
-   本來就不會疊到。這時候再從高度上讓一段，等於把唯一緊的那一邊又切掉：實測
-   844×390 上留完位子之後整個板子撐破，按鈕列被推出畫面。 */
-@media (orientation: portrait) {
-  .hp-stage { padding: var(--id-h) 0 var(--ctrl-h); }
-}
-/* 左上角那片空白上的一落：QR 在上、名牌在下，兩張都維持橫的。
-   直向疊而不是並排：並排的話整落會變成 QR 加名牌那麼寬（320 的螢幕上超過三分之二
-   個版面），而上下疊只佔名牌的寬度，右邊留給轉盤呼吸。 */
-.hp-id {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.375rem;
-  /* 自己不接事件，沒被子元素蓋到的地方還是轉盤的。 */
-  pointer-events: none;
-}
-.hp-id > * { pointer-events: auto; }
-
-/* 上限壓在 4rem：它是給別人掃的，不是這頁的主角。 */
-.hp-qr {
-  flex: none;
-  width: clamp(2.25rem, 13vw, 4rem);
-  aspect-ratio: 1;
-  border-radius: 0.25rem;
-  /* QR 要有白底才掃得到 —— 深色板子直接透上來的話對比是反的。 */
-  background: #FAF9F4;
-  padding: 0.1875rem;
-  box-sizing: border-box;
 }
 
 /* ── 疊在轉盤最下緣：名牌貼左、控制貼右 ────────────────────────── */
@@ -476,8 +371,6 @@ function slotLabel(i) {
   pointer-events: none;
 }
 .hp-lower > * { pointer-events: auto; }
-.hp-banner { display: flex; }
-.hp-banner.flipped { transform: rotate(180deg); }
 
 /* ── 角色排 ─────────────────────────────────────────────────────── */
 .hp-roster {
@@ -492,8 +385,7 @@ function slotLabel(i) {
 /* 四顆控制擠在角色 03 上方，排成 2×2。 */
 .hp-side {
   flex: none;
-  display: grid;
-  grid-template-columns: repeat(2, auto);
+  display: flex;
   gap: 0.25rem;
 }
 /* 搬進來的那兩顆原本長在半透明黑底上（右上角壓在插圖上的情境），這裡的底是實色，
