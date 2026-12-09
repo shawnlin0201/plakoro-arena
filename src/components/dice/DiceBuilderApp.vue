@@ -1140,20 +1140,21 @@ async function exportProbImage() {
         <div style="font-size:0.8125rem; font-weight:800; color:var(--sub); text-align:center; padding-bottom:0.375rem;">{{ t('diceBuilder.quickApplyStepMain') }}</div>
         <div style="display:flex; flex-wrap:wrap; gap:0.625rem; justify-content:center;">
           <div
-            role="button"
-            :aria-label="t('diceBuilder.picker.any')"
-            @click="pickQuickApplyMain(ANY_ENERGY)"
-            style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
-          >
-            <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
-          </div>
-          <div
             v-for="ty in CHIP_TYPES"
             :key="ty"
             @click="pickQuickApplyMain(ty)"
             style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
           >
             <img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty">
+          </div>
+          <!-- 排在九種屬性之後：它不是第十種能量，是「這一步不挑」 -->
+          <div
+            role="button"
+            :aria-label="t('diceBuilder.picker.any')"
+            @click="pickQuickApplyMain(ANY_ENERGY)"
+            style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
+          >
+            <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
           </div>
         </div>
       </template>
@@ -1166,20 +1167,20 @@ async function exportProbImage() {
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:0.625rem; justify-content:center;">
           <div
-            role="button"
-            :aria-label="t('diceBuilder.picker.any')"
-            @click="pickQuickApplyOpposite(ANY_ENERGY)"
-            style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
-          >
-            <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
-          </div>
-          <div
             v-for="ty in quickApplyOppositeOptions"
             :key="ty"
             @click="pickQuickApplyOpposite(ty)"
             style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
           >
             <img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty">
+          </div>
+          <div
+            role="button"
+            :aria-label="t('diceBuilder.picker.any')"
+            @click="pickQuickApplyOpposite(ANY_ENERGY)"
+            style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
+          >
+            <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
           </div>
         </div>
         <div style="display:flex; justify-content:center; padding-top:0.75rem;">
