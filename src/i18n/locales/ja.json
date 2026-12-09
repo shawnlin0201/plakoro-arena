@@ -608,6 +608,7 @@
       "concaveTitle": "凹面のエネルギーを選択",
       "singleTitle": "単色チップを選択",
       "dualTitle": "2色チップを選択",
+      "any": "任意（未決定）",
       "dualHint": "上下それぞれでエネルギータイプを選択",
       "dualSlotLabel": "エネルギー{n}",
       "close": "閉じる"
@@ -929,8 +930,14 @@
       "single": "単エネチップ",
       "dual": "双エネチップ"
     },
-    "anyConvex": "凸面（任意）",
-    "anyConcave": "凹面（任意）",
+    "any": {
+      "convexAny": "凸面（任意）",
+      "concaveAny": "凹面（任意）",
+      "singleAny": "単エネチップ（任意）",
+      "dualAny": "双エネチップ（任意）"
+    },
+    "altTitle": "別の揃え方",
+    "altSamePrice": "同額",
     "total": "合計 {boxes} 箱",
     "alreadyHave": "必要なパーツは揃っています。",
     "approximate": "組み合わせが多いため、見つかった最良案です（最少箱数の保証はありません）。",
@@ -941,9 +948,20 @@
     "laterOption": "{names} の発売後なら {boxes} 箱で揃います。",
     "category": {
       "starter": "スタートセット",
-      "expeditionSmall": "探検パック",
+      "expedition01": "エクスペディション EBC01",
+      "expedition02": "エクスペディション EBC02",
+      "evolution": "進化セット",
       "dx": "DX スタートセット"
     },
+    "sourceTitle": "使う商品",
+    "line": {
+      "starter": "スタート",
+      "expedition": "探検",
+      "evolution": "進化",
+      "dx": "DX"
+    },
+    "lineBlocked": "選んだ商品には含まれていないパーツ：",
+    "lineOpen": "商品を限定しなければ {boxes} 箱で揃います。",
     "preferVariety": "なるべく別のセットに分散",
     "varietyLimit": "（同じセットが最低 {n} 箱必要）"
   },

@@ -7,8 +7,11 @@
 // so the less painful input is also the more reliable one.
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { TYPE_TO_ZH, isReleased, productParts, releaseIsMonthOnly } from '../../data/productParts'
-import { requiredParts, shortfall, planWithUpcoming, totalPieces, unbuyableParts } from '../../game/dicePartsPlan'
+import {
+  CATEGORY_ORDER, LINE_KEYS, PRODUCT_LINES, TYPE_TO_ZH,
+  categoriesOfLines, isReleased, productParts, releaseIsMonthOnly
+} from '../../data/productParts'
+import { planAlternatives, requiredParts, shortfall, planWithUpcoming, totalPieces, unbuyableParts } from '../../game/dicePartsPlan'
 import ChipIcon from './ChipIcon.vue'
 
 const props = defineProps({
@@ -19,6 +22,7 @@ defineEmits(['back'])
 const { t, locale } = useI18n()
 
 const OWNED_KEY = 'plakoro_owned_boxes_v1'
+const LINES_KEY = 'plakoro_plan_lines_v1'
 
 // Which dice set the plan is for. Comparing two builds is the builder's job; costing them is
 // one at a time, since you buy for the set you intend to use.
@@ -56,14 +60,17 @@ function clearOwned() {
 const buyable = computed(() => productParts.filter(p => p.status === 'confirmed'))
 // Grouped so the grid can carry a heading per kind — the categories are what a player thinks in
 // ("do I need another starter, or a small box?"), and the heading lets each tile drop the prefix.
-const CATEGORY_ORDER = ['starter', 'expeditionSmall', 'dx']
+//
+// 順序直接用 productParts 匯出的那一份，不另外抄一份。抄過一次的下場是：資料加了新分類，
+// 這裡沒跟上，那些盒子就從「我已有的」清單裡整批消失 —— 不報錯、畫面也正常，只是永遠
+// 登記不進去。共用同一個常數，productParts.test.js 的分類測試就一起守住這裡。
 const ownedGroups = computed(() =>
   CATEGORY_ORDER
     .map(cat => ({ cat, items: buyable.value.filter(p => p.category === cat) }))
     .filter(g => g.items.length))
 
-// Collapsed by default once something is recorded: the list is 16 tiles and its job is done as
-// soon as it's filled in, so it shouldn't keep pushing the actual answer off the screen.
+// Collapsed by default once something is recorded: the list runs to a couple of dozen tiles and
+// its job is done as soon as it's filled in, so it shouldn't push the actual answer off the screen.
 const ownedOpen = ref(false)
 
 // Which product's contents are being inspected. The grid tile only has room for a name and a
@@ -104,10 +111,66 @@ const now = () => new Date()
 // rather have three different boxes than three of one; this only ever chooses between answers
 // that cost the same, so ticking it can never make the trip more expensive.
 const preferVariety = ref(false)
-const plans = computed(() => planWithUpcoming(gap.value, { asOf: now(), preferVariety: preferVariety.value }))
+
+// Which product lines the recommendation may use. Persisted, because it describes how someone
+// shops rather than what they're building right now — "I don't buy blind boxes" is true next
+// week too, and re-ticking it on every visit would be the only thing this control ever did.
+//
+// Untick-to-empty is refused rather than handled: an empty catalogue can only ever answer
+// "nothing covers this", which is a worse screen than simply not letting go of the last one.
+const lines = ref(loadLines())
+
+function loadLines() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LINES_KEY) || 'null')
+    const kept = Array.isArray(raw) ? raw.filter(k => LINE_KEYS.includes(k)) : []
+    return kept.length ? kept : [...LINE_KEYS]
+  } catch (e) {
+    return [...LINE_KEYS]
+  }
+}
+function toggleLine(key) {
+  const on = lines.value.includes(key)
+  if (on && lines.value.length === 1) return
+  lines.value = on ? lines.value.filter(k => k !== key) : [...lines.value, key]
+  try { localStorage.setItem(LINES_KEY, JSON.stringify(lines.value)) } catch (e) {}
+}
+const activeCategories = computed(() => categoriesOfLines(lines.value))
+
+const plans = computed(() => planWithUpcoming(gap.value, {
+  asOf: now(), preferVariety: preferVariety.value, categories: activeCategories.value
+}))
 const plan = computed(() => plans.value.now)
+// Parts no product sells at all, whatever you tick — the honest "you can't buy that yet".
 const missing = computed(() => unbuyableParts(gap.value, productParts, now()))
+// Parts the ticked lines can't supply but something else can. Kept apart from `missing` because
+// they are opposite problems: one is answered by waiting for BANDAI, the other by ticking a box.
+const blocked = computed(() => {
+  if (!activeCategories.value) return { convex: {}, concave: {}, single: {}, dual: {} }
+  const withinLines = unbuyableParts(gap.value, productParts, now(), activeCategories.value)
+  const out = { convex: {}, concave: {}, single: {}, dual: {} }
+  PIECE_KINDS.forEach(kind => {
+    Object.entries(withinLines[kind] || {}).forEach(([key, n]) => {
+      const everywhere = (missing.value[kind] || {})[key] || 0
+      if (n > everywhere) out[kind][key] = n - everywhere
+    })
+  })
+  return out
+})
+const blockedRows = computed(() => partRows(blocked.value))
 const nothingToBuy = computed(() => totalPieces(gap.value) === 0)
+
+// Other complete answers, spread across as many different products as possible. Collapsed by
+// default: the recommendation is still the answer, and six more lists opened under it would
+// bury it.
+const alternatives = computed(() => planAlternatives(gap.value, {
+  asOf: now(), preferVariety: preferVariety.value, categories: activeCategories.value
+}))
+const altOpen = ref(false)
+
+function boxSummary(plan) {
+  return plan.boxes.map(b => b.product.shortName + ' ×' + b.qty).join('、')
+}
 
 // Rows for a parts table: one line per distinct piece, with the wildcard halves last since
 // "any concave" is a weaker statement than a named type and reads better after the specifics.
@@ -121,6 +184,8 @@ function partRows(parts) {
   })
   if (parts.convexAny) push('convexAny', null, parts.convexAny)
   if (parts.concaveAny) push('concaveAny', null, parts.concaveAny)
+  if (parts.singleAny) push('singleAny', null, parts.singleAny)
+  if (parts.dualAny) push('dualAny', null, parts.dualAny)
   return rows
 }
 
@@ -128,9 +193,20 @@ const needRows = computed(() => partRows(need.value))
 
 // A dual chip's key is "typeA+typeB"; both halves get an icon so a same-type chip reads as the
 // single printed piece it is rather than as two separate chips.
+const ANY_ROW_KINDS = ['convexAny', 'concaveAny', 'singleAny', 'dualAny']
+
 function iconsFor(row) {
-  if (row.kind === 'convexAny' || row.kind === 'concaveAny') return []
+  if (ANY_ROW_KINDS.includes(row.kind)) return []
   return row.key.split('+')
+}
+
+// The icon for a row, where a wildcard draws the move cards' colourless energy — the same
+// piece the builder puts on an undecided face, so the two screens agree about what it looks
+// like. Kept apart from `iconsFor`, which feeds the text column: spelling "無色" out beside a
+// row already labelled 「單晶片（任意）」 says the same thing twice.
+function chipFor(row) {
+  if (!ANY_ROW_KINDS.includes(row.kind)) return iconsFor(row)
+  return row.kind === 'dualAny' ? ['無色', '無色'] : ['無色']
 }
 
 // Expands the counts into one entry per physical piece, so the sheet can just show the pieces.
@@ -147,8 +223,7 @@ function piecesOf(product, kind) {
 const PIECE_KINDS = ['convex', 'concave', 'single', 'dual']
 
 function partLabel(row) {
-  if (row.kind === 'convexAny') return t('partsPlan.anyConvex')
-  if (row.kind === 'concaveAny') return t('partsPlan.anyConcave')
+  if (ANY_ROW_KINDS.includes(row.kind)) return t('partsPlan.any.' + row.kind)
   return t('partsPlan.kind.' + row.kind)
 }
 
@@ -188,7 +263,7 @@ function typeText(type) {
             style="display:flex; align-items:center; gap:0.375rem; background:var(--card); border-radius:0.5rem; padding:0.3125rem 0.5rem;"
           >
             <span style="font-size:0.625rem; font-weight:800; color:var(--sub); width:4.5rem; flex-shrink:0;">{{ partLabel(row) }}</span>
-            <ChipIcon v-if="iconsFor(row).length" :types="iconsFor(row)" :size="1.375" />
+            <ChipIcon v-if="chipFor(row).length" :types="chipFor(row)" :size="1.375" />
             <span style="font-size:0.6875rem; color:var(--sub); font-weight:700; flex:1; min-width:0;">
               {{ iconsFor(row).map(typeText).filter(Boolean).join('+') }}
             </span>
@@ -244,7 +319,29 @@ function typeText(type) {
 
       <!-- the answer -->
       <section>
-        <div style="font-size:0.8125rem; font-weight:800; color:var(--ink); padding-bottom:0.25rem;">{{ t('partsPlan.buyTitle') }}</div>
+        <div style="display:flex; align-items:baseline; gap:0.375rem; padding-bottom:0.25rem;">
+          <span style="font-size:0.8125rem; font-weight:800; color:var(--ink);">{{ t('partsPlan.buyTitle') }}</span>
+        </div>
+
+        <!-- Which product lines may appear in the answer. Multi-select and freely combinable:
+             "starters and expedition boxes, no DX" is a real way to shop, and a single-choice
+             control couldn't say it. The last ticked chip won't untick — see toggleLine. -->
+        <div v-if="!nothingToBuy" style="display:flex; flex-wrap:wrap; gap:0.25rem; padding-bottom:0.375rem;">
+          <span style="font-size:0.5625rem; font-weight:800; color:var(--sub); align-self:center;">{{ t('partsPlan.sourceTitle') }}</span>
+          <button
+            v-for="l in PRODUCT_LINES"
+            :key="l.key"
+            type="button"
+            :aria-pressed="lines.includes(l.key)"
+            :style="{
+              border:'none', borderRadius:'999px', cursor:'pointer',
+              padding:'0.1875rem 0.5rem', fontSize:'0.5625rem', fontWeight:800,
+              background: lines.includes(l.key) ? 'rgba(174,255,62,.35)' : 'var(--card)',
+              color: lines.includes(l.key) ? 'var(--ink)' : 'var(--sub)'
+            }"
+            @click="toggleLine(l.key)"
+          >{{ t('partsPlan.line.' + l.key) }}</button>
+        </div>
 
         <div v-if="nothingToBuy" style="font-size:0.75rem; font-weight:800; color:#4E9E6C; background:var(--card); border-radius:0.5rem; padding:0.625rem;">
           {{ t('partsPlan.alreadyHave') }}
@@ -280,6 +377,36 @@ function typeText(type) {
             {{ t('partsPlan.approximate') }}
           </div>
 
+          <!-- "Three Charmander sets" is a correct answer that a player who can only find two
+               can't use. These rows lean on deliberately different products, so one of them
+               should match whatever the shop actually has. -->
+          <template v-if="alternatives.length">
+            <div
+              style="display:flex; align-items:center; gap:0.375rem; padding-top:0.5rem; cursor:pointer;"
+              @click="altOpen = !altOpen"
+            >
+              <span :style="{ fontSize:'0.625rem', color:'var(--sub)', transform: altOpen ? 'rotate(90deg)' : 'none', transition:'transform .12s' }">▶</span>
+              <span style="font-size:0.6875rem; font-weight:800; color:var(--ink); flex:1;">{{ t('partsPlan.altTitle') }}</span>
+              <span style="font-size:0.625rem; color:var(--sub); font-weight:700;">{{ alternatives.length }}</span>
+            </div>
+            <div v-if="altOpen" style="display:flex; flex-direction:column; gap:0.25rem; padding-top:0.25rem;">
+              <div
+                v-for="(a, ai) in alternatives"
+                :key="ai"
+                style="background:var(--card); border-radius:0.5rem; padding:0.375rem 0.5rem;"
+              >
+                <div style="display:flex; align-items:baseline; gap:0.3125rem; padding-bottom:0.125rem;">
+                  <span style="font-size:0.5625rem; font-weight:800; color:var(--sub);">{{ t('partsPlan.total', { boxes: a.totalBoxes }) }}</span>
+                  <span
+                    v-if="a.samePrice"
+                    style="font-size:0.5rem; font-weight:800; color:var(--ink); background:rgba(174,255,62,.35); border-radius:999px; padding:0.0625rem 0.3125rem;"
+                  >{{ t('partsPlan.altSamePrice') }}</span>
+                </div>
+                <div style="font-size:0.6875rem; font-weight:700; color:var(--ink); line-height:1.5;">{{ boxSummary(a) }}</div>
+              </div>
+            </div>
+          </template>
+
           <!-- Only shown when an announced box would genuinely do better; a future product that
                costs more is not worth telling anyone to wait for. -->
           <div v-if="plans.later" style="font-size:0.5625rem; color:var(--sub); font-weight:700; line-height:1.7; padding-top:0.375rem;">
@@ -289,11 +416,24 @@ function typeText(type) {
             }) }}
           </div>
 
-          <div v-if="!plan.complete" style="font-size:0.625rem; font-weight:800; color:var(--danger); line-height:1.6; padding-top:0.375rem;">
+          <div v-if="!plan.complete && partRows(missing).length" style="font-size:0.625rem; font-weight:800; color:var(--danger); line-height:1.6; padding-top:0.375rem;">
             {{ t('partsPlan.unbuyable') }}
             <span v-for="(row, i) in partRows(missing)" :key="i">
               {{ i ? '、' : '' }}{{ iconsFor(row).map(typeText).filter(Boolean).join('+') || partLabel(row) }}×{{ row.n }}
             </span>
+          </div>
+
+          <!-- Short of parts only because of what's ticked, not because BANDAI doesn't sell it.
+               Deliberately not styled as an error: the fix is one tap away, not a dead end. -->
+          <div v-if="blockedRows.length" style="font-size:0.625rem; font-weight:800; color:var(--ink); line-height:1.6; padding-top:0.375rem;">
+            {{ t('partsPlan.lineBlocked') }}
+            <span v-for="(row, i) in blockedRows" :key="i">
+              {{ i ? '、' : '' }}{{ iconsFor(row).map(typeText).filter(Boolean).join('+') || partLabel(row) }}×{{ row.n }}
+            </span>
+          </div>
+
+          <div v-if="plans.unrestricted" style="font-size:0.5625rem; color:var(--sub); font-weight:700; line-height:1.7; padding-top:0.25rem;">
+            {{ t('partsPlan.lineOpen', { boxes: plans.unrestricted.totalBoxes }) }}
           </div>
         </template>
       </section>

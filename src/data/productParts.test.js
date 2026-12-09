@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CATEGORY_ORDER, productParts } from './productParts'
+import { CATEGORY_ORDER, PRODUCT_LINES, productParts } from './productParts'
 import zhTW from '../i18n/locales/zh-TW.json'
 import en from '../i18n/locales/en.json'
 import ja from '../i18n/locales/ja.json'
@@ -24,11 +24,54 @@ describe('商品零件表', () => {
     expect(odd).toEqual([])
   })
 
+  // 分類標籤有兩處：晶片資訊頁（productInfo）跟組骰的購買規劃（partsPlan）。兩邊都要檢查，
+  // 而且要雙向檢查 —— 只檢查「少標籤」的話，資料改了分類名稱、而翻譯檔留著舊的那個 key，
+  // 兩邊都不會紅，但畫面上那一整組商品會從清單裡消失。
+  const LABEL_BLOCKS = [
+    ['productInfo', t => t.productInfo.category],
+    ['partsPlan', t => t.partsPlan.category]
+  ]
+
   it('每個分類在三種語言都有標籤', () => {
     const cats = [...new Set(productParts.map(p => p.category))]
     ;[['zh-TW', zhTW], ['en', en], ['ja', ja]].forEach(([loc, table]) => {
-      const missing = cats.filter(c => !table.productInfo.category[c])
-      expect(missing, `${loc} 缺這些分類的標籤`).toEqual([])
+      LABEL_BLOCKS.forEach(([where, pick]) => {
+        const missing = cats.filter(c => !pick(table)[c])
+        expect(missing, `${loc} 的 ${where} 缺這些分類的標籤`).toEqual([])
+      })
+    })
+  })
+
+  // 購買規劃的勾選是以商品線為單位。漏掉一個分類的下場不是報錯，是那種商品永遠不會被
+  // 推薦 —— 畫面上只會看到「湊不齊」，看不出來是哪裡少了。
+  it('每個分類都歸進剛好一條商品線', () => {
+    const cats = [...new Set(productParts.map(p => p.category))]
+    const wrong = cats
+      .map(c => [c, PRODUCT_LINES.filter(l => l.categories.includes(c)).length])
+      .filter(([, n]) => n !== 1)
+    expect(wrong, '分類歸到零條或多條商品線').toEqual([])
+  })
+
+  it('商品線沒有指到不存在的分類', () => {
+    const cats = new Set(productParts.map(p => p.category))
+    const orphan = PRODUCT_LINES.flatMap(l => l.categories).filter(c => !cats.has(c))
+    expect(orphan).toEqual([])
+  })
+
+  it('每條商品線在三種語言都有標籤', () => {
+    ;[['zh-TW', zhTW], ['en', en], ['ja', ja]].forEach(([loc, table]) => {
+      const missing = PRODUCT_LINES.map(l => l.key).filter(k => !table.partsPlan.line[k])
+      expect(missing, `${loc} 缺這些商品線的標籤`).toEqual([])
+    })
+  })
+
+  it('翻譯檔沒有多餘的分類標籤', () => {
+    const cats = new Set(productParts.map(p => p.category))
+    ;[['zh-TW', zhTW], ['en', en], ['ja', ja]].forEach(([loc, table]) => {
+      LABEL_BLOCKS.forEach(([where, pick]) => {
+        const orphan = Object.keys(pick(table)).filter(c => !cats.has(c))
+        expect(orphan, `${loc} 的 ${where} 有已經不存在的分類`).toEqual([])
+      })
     })
   })
 
