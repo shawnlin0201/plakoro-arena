@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CATEGORY_ORDER, productParts } from './productParts'
+import { CATEGORY_ORDER, PRODUCT_LINES, productParts } from './productParts'
 import zhTW from '../i18n/locales/zh-TW.json'
 import en from '../i18n/locales/en.json'
 import ja from '../i18n/locales/ja.json'
@@ -39,6 +39,29 @@ describe('商品零件表', () => {
         const missing = cats.filter(c => !pick(table)[c])
         expect(missing, `${loc} 的 ${where} 缺這些分類的標籤`).toEqual([])
       })
+    })
+  })
+
+  // 購買規劃的勾選是以商品線為單位。漏掉一個分類的下場不是報錯，是那種商品永遠不會被
+  // 推薦 —— 畫面上只會看到「湊不齊」，看不出來是哪裡少了。
+  it('每個分類都歸進剛好一條商品線', () => {
+    const cats = [...new Set(productParts.map(p => p.category))]
+    const wrong = cats
+      .map(c => [c, PRODUCT_LINES.filter(l => l.categories.includes(c)).length])
+      .filter(([, n]) => n !== 1)
+    expect(wrong, '分類歸到零條或多條商品線').toEqual([])
+  })
+
+  it('商品線沒有指到不存在的分類', () => {
+    const cats = new Set(productParts.map(p => p.category))
+    const orphan = PRODUCT_LINES.flatMap(l => l.categories).filter(c => !cats.has(c))
+    expect(orphan).toEqual([])
+  })
+
+  it('每條商品線在三種語言都有標籤', () => {
+    ;[['zh-TW', zhTW], ['en', en], ['ja', ja]].forEach(([loc, table]) => {
+      const missing = PRODUCT_LINES.map(l => l.key).filter(k => !table.partsPlan.line[k])
+      expect(missing, `${loc} 缺這些商品線的標籤`).toEqual([])
     })
   })
 

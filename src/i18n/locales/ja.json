@@ -946,6 +946,15 @@
       "evolution": "進化セット",
       "dx": "DX スタートセット"
     },
+    "sourceTitle": "使う商品",
+    "line": {
+      "starter": "スタート",
+      "expedition": "探検",
+      "evolution": "進化",
+      "dx": "DX"
+    },
+    "lineBlocked": "選んだ商品には含まれていないパーツ：",
+    "lineOpen": "商品を限定しなければ {boxes} 箱で揃います。",
     "preferVariety": "なるべく別のセットに分散",
     "varietyLimit": "（同じセットが最低 {n} 箱必要）"
   },

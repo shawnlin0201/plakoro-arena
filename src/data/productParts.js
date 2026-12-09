@@ -46,6 +46,29 @@ export const PART_STATUS = { confirmed: 'confirmed', unknown: 'unknown', random:
 // 不會報錯，只是排在它不該在的地方。放在一起，測試才擋得住（見 productParts.test.js）。
 export const CATEGORY_ORDER = ['starter', 'expedition01', 'expedition02', 'evolution', 'dx']
 
+// 購買規劃裡「用哪些商品來湊」的勾選單位。分類是按波次切的（EBC01、EBC02），但玩家嘴上
+// 說的是「探險盒」—— 波次之間的差別是發售日，而那件事 isReleased 已經在管了，再讓使用者
+// 一個一個勾只是多問一次同樣的問題。
+//
+// 跟 CATEGORY_ORDER 擺在一起，理由同上：新增一種套組時，漏掉這裡的下場是那種商品永遠
+// 不會被推薦，而畫面上看不出少了什麼。productParts.test.js 會檢查每個分類都歸進某一條線。
+export const PRODUCT_LINES = [
+  { key: 'starter', categories: ['starter'] },
+  { key: 'expedition', categories: ['expedition01', 'expedition02'] },
+  { key: 'evolution', categories: ['evolution'] },
+  { key: 'dx', categories: ['dx'] }
+]
+
+export const LINE_KEYS = PRODUCT_LINES.map(l => l.key)
+
+// 選到的商品線 → 它們涵蓋的分類。空陣列代表沒有限制（規劃器收到 null 就是不過濾）。
+export function categoriesOfLines(lineKeys) {
+  if (!lineKeys || lineKeys.length === 0) return null
+  const picked = PRODUCT_LINES.filter(l => lineKeys.includes(l.key))
+  if (picked.length === PRODUCT_LINES.length) return null
+  return picked.flatMap(l => l.categories)
+}
+
 // A half-die carries one fixed face. Which pool it belongs to is decided by its type, not by
 // anything in the data — the convex face can only ever be one of five types and the concave one
 // of four, so a count of "火 halves" is unambiguously a count of convex halves.

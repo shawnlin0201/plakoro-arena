@@ -216,13 +216,24 @@ function exactPlan(gap, usable, { costCeiling, maxBoxes, preferVariety = false }
   return { picks: bestPicks, exhausted: finished }
 }
 
+// Restricts the catalogue to chosen product lines. `null` means no restriction — and so does a
+// list covering everything, so callers never have to special-case "all of them are ticked".
+//
+// This is a hard filter, not a preference. A soft one would have to be cost-neutral to be safe,
+// and at ¥350 against ¥900 two lines almost never tie — so "prefer expedition boxes" would tick
+// a box and change nothing. Restricting is predictable; `planWithUpcoming` reports what the
+// unrestricted answer would have been so it can't become a dead end.
+function inCategories(product, categories) {
+  return !categories || categories.includes(product.category)
+}
+
 // `asOf` gates the catalogue by release date. Recommending a box that isn't in shops yet is
 // worse than recommending nothing — the player goes looking and can't buy it — so the default
 // plan only ever contains what's on sale today. Pass `includeUnreleased` to see what an upcoming
 // product would change; `planWithUpcoming` below pairs the two.
-export function planPurchase(gap, { products = productParts, maxBoxes = 40, asOf = new Date(), includeUnreleased = false, preferVariety = false } = {}) {
+export function planPurchase(gap, { products = productParts, maxBoxes = 40, asOf = new Date(), includeUnreleased = false, preferVariety = false, categories = null } = {}) {
   const usable = products
-    .filter(p => p.status === 'confirmed' && (includeUnreleased || isReleased(p, asOf)))
+    .filter(p => p.status === 'confirmed' && (includeUnreleased || isReleased(p, asOf)) && inCategories(p, categories))
     .sort((a, b) => a.jpy - b.jpy)
   const greedy = greedyPlan(gap, usable, maxBoxes)
   const reachable = totalPieces(greedy.left) === 0
@@ -270,9 +281,9 @@ export function planPurchase(gap, { products = productParts, maxBoxes = 40, asOf
 //
 // "Better" means strictly cheaper, not merely different: an upcoming box that costs more is not
 // worth waiting for, and offering it as an option would be noise.
-export function planWithUpcoming(gap, { products = productParts, asOf = new Date(), preferVariety = false } = {}) {
-  const now = planPurchase(gap, { products, asOf, preferVariety })
-  const upcoming = planPurchase(gap, { products, asOf, preferVariety, includeUnreleased: true })
+export function planWithUpcoming(gap, { products = productParts, asOf = new Date(), preferVariety = false, categories = null } = {}) {
+  const now = planPurchase(gap, { products, asOf, preferVariety, categories })
+  const upcoming = planPurchase(gap, { products, asOf, preferVariety, categories, includeUnreleased: true })
   const unreleasedUsed = upcoming.boxes
     .map(b => b.product)
     .filter(p => !isReleased(p, asOf))
@@ -280,13 +291,29 @@ export function planWithUpcoming(gap, { products = productParts, asOf = new Date
   const worthWaiting = unreleasedUsed.length > 0 &&
     (!now.complete || upcoming.totalJpy < now.totalJpy)
 
-  return { now, later: worthWaiting ? upcoming : null, waitingFor: worthWaiting ? unreleasedUsed : [] }
+  // What dropping the product-line restriction would buy you. Only computed when a restriction
+  // is actually in force, and only reported when it genuinely does better — a restricted plan
+  // that already matches the open one has nothing to say.
+  let unrestricted = null
+  if (categories) {
+    const open = planPurchase(gap, { products, asOf, preferVariety })
+    if ((!now.complete && open.complete) || (now.complete && open.totalJpy < now.totalJpy)) {
+      unrestricted = open
+    }
+  }
+
+  return {
+    now,
+    later: worthWaiting ? upcoming : null,
+    waitingFor: worthWaiting ? unreleasedUsed : [],
+    unrestricted
+  }
 }
 
 // Which parts no confirmed product sells at all. A player staring at "you still need 3 of these"
 // deserves to know when the answer is "you can't buy that yet" rather than "buy more boxes".
-export function unbuyableParts(gap, products = productParts, asOf = new Date()) {
-  const usable = products.filter(p => p.status === 'confirmed' && isReleased(p, asOf))
+export function unbuyableParts(gap, products = productParts, asOf = new Date(), categories = null) {
+  const usable = products.filter(p => p.status === 'confirmed' && isReleased(p, asOf) && inCategories(p, categories))
   const out = { convex: {}, concave: {}, single: {}, dual: {} }
   GROUPS.forEach(kind => {
     Object.entries(gap[kind] || {}).forEach(([key, n]) => {

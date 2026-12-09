@@ -945,6 +945,15 @@
       "evolution": "進化套組",
       "dx": "DX 啟程套組"
     },
+    "sourceTitle": "用這些湊",
+    "line": {
+      "starter": "啟程",
+      "expedition": "探險盒",
+      "evolution": "進化",
+      "dx": "DX"
+    },
+    "lineBlocked": "勾選的商品線裡沒有這些零件：",
+    "lineOpen": "不限商品線的話 {boxes} 盒就能湊齊。",
     "preferVariety": "盡量分散套組",
     "varietyLimit": "（最少仍需同款 {n} 盒）"
   },

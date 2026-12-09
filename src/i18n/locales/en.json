@@ -946,6 +946,15 @@
       "evolution": "Evolution sets",
       "dx": "DX start set"
     },
+    "sourceTitle": "Buy from",
+    "line": {
+      "starter": "Start",
+      "expedition": "Expedition",
+      "evolution": "Evolution",
+      "dx": "DX"
+    },
+    "lineBlocked": "Not sold in the lines you picked:",
+    "lineOpen": "With no line limit, {boxes} boxes would cover it.",
     "preferVariety": "Spread across different sets",
     "varietyLimit": "(still needs {n} of one set)"
   },

@@ -7,7 +7,10 @@
 // so the less painful input is also the more reliable one.
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { CATEGORY_ORDER, TYPE_TO_ZH, isReleased, productParts, releaseIsMonthOnly } from '../../data/productParts'
+import {
+  CATEGORY_ORDER, LINE_KEYS, PRODUCT_LINES, TYPE_TO_ZH,
+  categoriesOfLines, isReleased, productParts, releaseIsMonthOnly
+} from '../../data/productParts'
 import { requiredParts, shortfall, planWithUpcoming, totalPieces, unbuyableParts } from '../../game/dicePartsPlan'
 import ChipIcon from './ChipIcon.vue'
 
@@ -19,6 +22,7 @@ defineEmits(['back'])
 const { t, locale } = useI18n()
 
 const OWNED_KEY = 'plakoro_owned_boxes_v1'
+const LINES_KEY = 'plakoro_plan_lines_v1'
 
 // Which dice set the plan is for. Comparing two builds is the builder's job; costing them is
 // one at a time, since you buy for the set you intend to use.
@@ -107,9 +111,53 @@ const now = () => new Date()
 // rather have three different boxes than three of one; this only ever chooses between answers
 // that cost the same, so ticking it can never make the trip more expensive.
 const preferVariety = ref(false)
-const plans = computed(() => planWithUpcoming(gap.value, { asOf: now(), preferVariety: preferVariety.value }))
+
+// Which product lines the recommendation may use. Persisted, because it describes how someone
+// shops rather than what they're building right now — "I don't buy blind boxes" is true next
+// week too, and re-ticking it on every visit would be the only thing this control ever did.
+//
+// Untick-to-empty is refused rather than handled: an empty catalogue can only ever answer
+// "nothing covers this", which is a worse screen than simply not letting go of the last one.
+const lines = ref(loadLines())
+
+function loadLines() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LINES_KEY) || 'null')
+    const kept = Array.isArray(raw) ? raw.filter(k => LINE_KEYS.includes(k)) : []
+    return kept.length ? kept : [...LINE_KEYS]
+  } catch (e) {
+    return [...LINE_KEYS]
+  }
+}
+function toggleLine(key) {
+  const on = lines.value.includes(key)
+  if (on && lines.value.length === 1) return
+  lines.value = on ? lines.value.filter(k => k !== key) : [...lines.value, key]
+  try { localStorage.setItem(LINES_KEY, JSON.stringify(lines.value)) } catch (e) {}
+}
+const activeCategories = computed(() => categoriesOfLines(lines.value))
+
+const plans = computed(() => planWithUpcoming(gap.value, {
+  asOf: now(), preferVariety: preferVariety.value, categories: activeCategories.value
+}))
 const plan = computed(() => plans.value.now)
+// Parts no product sells at all, whatever you tick — the honest "you can't buy that yet".
 const missing = computed(() => unbuyableParts(gap.value, productParts, now()))
+// Parts the ticked lines can't supply but something else can. Kept apart from `missing` because
+// they are opposite problems: one is answered by waiting for BANDAI, the other by ticking a box.
+const blocked = computed(() => {
+  if (!activeCategories.value) return { convex: {}, concave: {}, single: {}, dual: {} }
+  const withinLines = unbuyableParts(gap.value, productParts, now(), activeCategories.value)
+  const out = { convex: {}, concave: {}, single: {}, dual: {} }
+  PIECE_KINDS.forEach(kind => {
+    Object.entries(withinLines[kind] || {}).forEach(([key, n]) => {
+      const everywhere = (missing.value[kind] || {})[key] || 0
+      if (n > everywhere) out[kind][key] = n - everywhere
+    })
+  })
+  return out
+})
+const blockedRows = computed(() => partRows(blocked.value))
 const nothingToBuy = computed(() => totalPieces(gap.value) === 0)
 
 // Rows for a parts table: one line per distinct piece, with the wildcard halves last since
@@ -247,7 +295,29 @@ function typeText(type) {
 
       <!-- the answer -->
       <section>
-        <div style="font-size:0.8125rem; font-weight:800; color:var(--ink); padding-bottom:0.25rem;">{{ t('partsPlan.buyTitle') }}</div>
+        <div style="display:flex; align-items:baseline; gap:0.375rem; padding-bottom:0.25rem;">
+          <span style="font-size:0.8125rem; font-weight:800; color:var(--ink);">{{ t('partsPlan.buyTitle') }}</span>
+        </div>
+
+        <!-- Which product lines may appear in the answer. Multi-select and freely combinable:
+             "starters and expedition boxes, no DX" is a real way to shop, and a single-choice
+             control couldn't say it. The last ticked chip won't untick — see toggleLine. -->
+        <div v-if="!nothingToBuy" style="display:flex; flex-wrap:wrap; gap:0.25rem; padding-bottom:0.375rem;">
+          <span style="font-size:0.5625rem; font-weight:800; color:var(--sub); align-self:center;">{{ t('partsPlan.sourceTitle') }}</span>
+          <button
+            v-for="l in PRODUCT_LINES"
+            :key="l.key"
+            type="button"
+            :aria-pressed="lines.includes(l.key)"
+            :style="{
+              border:'none', borderRadius:'999px', cursor:'pointer',
+              padding:'0.1875rem 0.5rem', fontSize:'0.5625rem', fontWeight:800,
+              background: lines.includes(l.key) ? 'rgba(174,255,62,.35)' : 'var(--card)',
+              color: lines.includes(l.key) ? 'var(--ink)' : 'var(--sub)'
+            }"
+            @click="toggleLine(l.key)"
+          >{{ t('partsPlan.line.' + l.key) }}</button>
+        </div>
 
         <div v-if="nothingToBuy" style="font-size:0.75rem; font-weight:800; color:#4E9E6C; background:var(--card); border-radius:0.5rem; padding:0.625rem;">
           {{ t('partsPlan.alreadyHave') }}
@@ -292,11 +362,24 @@ function typeText(type) {
             }) }}
           </div>
 
-          <div v-if="!plan.complete" style="font-size:0.625rem; font-weight:800; color:var(--danger); line-height:1.6; padding-top:0.375rem;">
+          <div v-if="!plan.complete && partRows(missing).length" style="font-size:0.625rem; font-weight:800; color:var(--danger); line-height:1.6; padding-top:0.375rem;">
             {{ t('partsPlan.unbuyable') }}
             <span v-for="(row, i) in partRows(missing)" :key="i">
               {{ i ? '、' : '' }}{{ iconsFor(row).map(typeText).filter(Boolean).join('+') || partLabel(row) }}×{{ row.n }}
             </span>
+          </div>
+
+          <!-- Short of parts only because of what's ticked, not because BANDAI doesn't sell it.
+               Deliberately not styled as an error: the fix is one tap away, not a dead end. -->
+          <div v-if="blockedRows.length" style="font-size:0.625rem; font-weight:800; color:var(--ink); line-height:1.6; padding-top:0.375rem;">
+            {{ t('partsPlan.lineBlocked') }}
+            <span v-for="(row, i) in blockedRows" :key="i">
+              {{ i ? '、' : '' }}{{ iconsFor(row).map(typeText).filter(Boolean).join('+') || partLabel(row) }}×{{ row.n }}
+            </span>
+          </div>
+
+          <div v-if="plans.unrestricted" style="font-size:0.5625rem; color:var(--sub); font-weight:700; line-height:1.7; padding-top:0.25rem;">
+            {{ t('partsPlan.lineOpen', { boxes: plans.unrestricted.totalBoxes }) }}
           </div>
         </template>
       </section>
