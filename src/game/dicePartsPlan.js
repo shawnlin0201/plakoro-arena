@@ -6,7 +6,7 @@
 // A player deciding whether to buy another box has the opposite problem — they know what they
 // want and need to know what it costs. That's what this answers.
 import { FACE_KEYS, CONVEX_TYPES, CONCAVE_TYPES } from './diceParts'
-import { isReleased, productParts } from '../data/productParts'
+import { buyStep, isReleased, productParts } from '../data/productParts'
 
 export const PART_KINDS = { convex: 'convex', concave: 'concave', single: 'single', dual: 'dual' }
 
@@ -98,12 +98,12 @@ function poolTotal(group) {
   return Object.values(group || {}).reduce((a, b) => a + b, 0)
 }
 
-function coverage(gap, product) {
+function coverage(gap, product, times = 1) {
   const p = partsOf(product)
   let covered = 0
   GROUPS.forEach(kind => {
     Object.entries(gap[kind] || {}).forEach(([key, n]) => {
-      covered += Math.min(n, (p[kind] && p[kind][key]) || 0)
+      covered += Math.min(n, ((p[kind] && p[kind][key]) || 0) * times)
     })
   })
   // Any piece from the right pool satisfies a wildcard, so the whole pool counts — minus what
@@ -112,8 +112,8 @@ function coverage(gap, product) {
     const wildcard = gap[any] || 0
     if (wildcard <= 0) return
     const namedUse = Object.entries(gap[pool] || {}).reduce(
-      (sum, [key, n]) => sum + Math.min(n, (p[pool] && p[pool][key]) || 0), 0)
-    covered += Math.min(wildcard, Math.max(0, poolTotal(p[pool]) - namedUse))
+      (sum, [key, n]) => sum + Math.min(n, ((p[pool] && p[pool][key]) || 0) * times), 0)
+    covered += Math.min(wildcard, Math.max(0, poolTotal(p[pool]) * times - namedUse))
   })
   return covered
 }
@@ -148,20 +148,24 @@ function greedyPlan(gap, usable, maxBoxes) {
   while (totalPieces(left) > 0 && count < maxBoxes) {
     let best = null
     usable.forEach(p => {
-      const cov = coverage(left, p)
+      // Priced and counted a whole purchase unit at a time — an expedition box you can only buy
+      // two of is two boxes of parts for two boxes of money, however little of it you needed.
+      const step = buyStep(p)
+      const cov = coverage(left, p, step)
       if (cov === 0) return
-      const perYen = cov / p.jpy
-      if (!best || perYen > best.perYen || (perYen === best.perYen && p.jpy < best.product.jpy)) {
-        best = { product: p, perYen, cov }
+      const spend = p.jpy * step
+      const perYen = cov / spend
+      if (!best || perYen > best.perYen || (perYen === best.perYen && spend < best.spend)) {
+        best = { product: p, perYen, cov, step, spend }
       }
     })
     // Nothing on sale supplies what's left — the remainder is genuinely unobtainable, not
     // merely hard to find, and saying so is more useful than looping until maxBoxes.
     if (!best) break
-    picks.set(best.product.key, (picks.get(best.product.key) || 0) + 1)
-    count += 1
-    cost += best.product.jpy
-    left = subtract(left, best.product)
+    picks.set(best.product.key, (picks.get(best.product.key) || 0) + best.step)
+    count += best.step
+    cost += best.spend
+    left = subtract(left, best.product, best.step)
   }
   return { picks, count, cost, left }
 }
@@ -228,13 +232,15 @@ function exactPlan(gap, usable, { costCeiling, maxBoxes, preferVariety = false }
     if (depth >= maxBoxes) return true
     for (let i = startIdx; i < usable.length; i++) {
       const p = usable[i]
-      // The cheapest box left still can't undercut the best answer found. With variety on, an
+      const step = buyStep(p)
+      const spend = p.jpy * step
+      // The cheapest unit left still can't undercut the best answer found. With variety on, an
       // equal-cost answer may still be better, so equal cost has to stay in the search.
-      if (cost + p.jpy > bestCost) continue
-      if (coverage(left, p) === 0) continue
-      picks.set(p.key, (picks.get(p.key) || 0) + 1)
-      const ok = search(i, subtract(left, p), picks, cost + p.jpy, depth + 1)
-      const back = picks.get(p.key) - 1
+      if (cost + spend > bestCost) continue
+      if (coverage(left, p, step) === 0) continue
+      picks.set(p.key, (picks.get(p.key) || 0) + step)
+      const ok = search(i, subtract(left, p, step), picks, cost + spend, depth + step)
+      const back = picks.get(p.key) - step
       if (back === 0) picks.delete(p.key); else picks.set(p.key, back)
       if (!ok) return false
     }
@@ -378,12 +384,16 @@ function collectPlans(gap, usable, { ceiling, maxBoxes }) {
     if (depth >= maxBoxes) return true
     for (let i = startIdx; i < usable.length; i++) {
       const p = usable[i]
-      // `usable` is sorted by price, so once one box breaks the ceiling every later one does.
-      if (cost + p.jpy > ceiling) break
-      if (coverage(left, p) === 0) continue
-      picks.set(p.key, (picks.get(p.key) || 0) + 1)
-      const ok = search(i, subtract(left, p), picks, cost + p.jpy, depth + 1)
-      const back = picks.get(p.key) - 1
+      const step = buyStep(p)
+      const spend = p.jpy * step
+      // `usable` is sorted by unit price, so a two-box unit can break the ceiling while a later,
+      // dearer single box still fits — hence `continue` rather than the `break` a plain price
+      // ordering would allow.
+      if (cost + spend > ceiling) continue
+      if (coverage(left, p, step) === 0) continue
+      picks.set(p.key, (picks.get(p.key) || 0) + step)
+      const ok = search(i, subtract(left, p, step), picks, cost + spend, depth + step)
+      const back = picks.get(p.key) - step
       if (back === 0) picks.delete(p.key); else picks.set(p.key, back)
       if (!ok) return false
     }

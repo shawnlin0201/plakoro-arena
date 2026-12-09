@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { planAlternatives, planPurchase, planWithUpcoming, requiredParts, totalPieces, unbuyableParts } from './dicePartsPlan'
 import { shortfall } from './dicePartsPlan'
-import { LINE_KEYS, categoriesOfLines, productParts } from '../data/productParts'
+import { LINE_KEYS, buyStep, categoriesOfLines, productParts } from '../data/productParts'
 
 // 寫死日期，否則「哪些商品上市了」會跟著今天跑，測試就會在某一天自己變色。
 const AS_OF = new Date('2026-12-31')
@@ -166,13 +166,15 @@ describe('其他湊法', () => {
     expect(products.size).toBeGreaterThan(alts.length)
   })
 
+  // 「用不到」要以購買單位為準，不是以盒為準：探險盒兩盒一組，拆掉其中一盒不是一個
+  // 買得到的選項，所以那一盒看起來多餘並不代表方案有浪費。
   it('沒有方案帶著用不到的盒子', () => {
     const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
     planAlternatives(gap, { asOf: AS_OF }).forEach(a => {
       a.boxes.forEach(drop => {
         const owned = { convex: {}, concave: {}, single: {}, dual: {} }
         a.boxes.forEach(b => {
-          const qty = b === drop ? b.qty - 1 : b.qty
+          const qty = b === drop ? b.qty - buyStep(b.product) : b.qty
           if (!qty) return
           ;['convex', 'concave', 'single', 'dual'].forEach(k =>
             Object.entries(b.product[k] || {}).forEach(([t, n]) => {
@@ -221,5 +223,48 @@ describe('同價時的取捨', () => {
     const spread = planPurchase(gap(), { asOf: AS_OF, preferVariety: true })
     expect(spread.boxes.length).toBeGreaterThan(tight.boxes.length)
     expect(spread.totalJpy).toBe(tight.totalJpy)
+  })
+})
+
+
+// 探險小盒零售是兩盒一組，所以建議「買一盒」是買不到的東西。
+describe('購買單位', () => {
+  const anyDual = {
+    convexType: 'くさ', concaveType: 'あく', deadFace: 'concave',
+    singleSlots: [{ kind: 'single', any: true }, { kind: 'single', any: true }],
+    dualSlots: [{ kind: 'dual', any: true }, { kind: 'dual', any: true }]
+  }
+
+  const expeditionQtys = plan => plan.boxes
+    .filter(b => b.product.category.startsWith('expedition'))
+    .map(b => b.qty)
+
+  it('探險盒一定是偶數盒', () => {
+    const gap = shortfall(requiredParts([anyDual, anyDual, anyDual]), {})
+    const plan = planPurchase(gap, { asOf: AS_OF })
+    const alts = planAlternatives(gap, { asOf: AS_OF })
+    ;[plan, ...alts].forEach(p => expeditionQtys(p).forEach(q => expect(q % 2).toBe(0)))
+  })
+
+  it('只用探險盒時也是偶數，而且價錢照兩盒算', () => {
+    const gap = shortfall(requiredParts([anyDual]), {})
+    const plan = planPurchase(gap, { asOf: AS_OF, categories: categoriesOfLines(['expedition']) })
+    expect(plan.complete).toBe(false) // 沒有半骰，固定面永遠湊不齊
+    const only = planPurchase(
+      { ...shortfall(requiredParts([anyDual]), {}), convex: {}, concave: {}, convexAny: 0, concaveAny: 0 },
+      { asOf: AS_OF, categories: categoriesOfLines(['expedition']) })
+    expect(only.complete).toBe(true)
+    expect(only.boxes.every(b => b.qty % 2 === 0)).toBe(true)
+    expect(only.totalJpy).toBe(only.boxes.reduce((n, b) => n + b.product.jpy * b.qty, 0))
+  })
+
+  it('啟程套組不受影響，單盒就能被推薦', () => {
+    const one = {
+      convexType: 'ほのお', concaveType: 'あく', concaveAny: true,
+      singleSlots: [{ kind: 'single', type: 'ほのお' }, { kind: 'single', type: 'ほのお' }],
+      dualSlots: [{ kind: 'dual', types: ['ほのお', 'ほのお'] }, { kind: 'dual', types: ['ほのお', 'ほのお'] }]
+    }
+    const plan = planPurchase(shortfall(requiredParts([one]), {}), { asOf: AS_OF })
+    expect(plan.boxes).toEqual([expect.objectContaining({ qty: 1 })])
   })
 })

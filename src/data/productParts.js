@@ -61,6 +61,16 @@ export const PRODUCT_LINES = [
 
 export const LINE_KEYS = PRODUCT_LINES.map(l => l.key)
 
+// 購買單位。探險小盒零售是兩盒一組在賣（AB 款），而且玩家為了湊齊一招的費用本來就很少
+// 只買一盒 —— 一盒的晶片數就是上面表列的那樣，沒有算錯，是「買得到的最小份量」是兩盒。
+//
+// 規劃器照這個單位推薦，所以探險盒的數量一定是偶數。沒列到的商品都是一盒一盒買。
+export const BUY_STEP = { expedition01: 2, expedition02: 2 }
+
+export function buyStep(product) {
+  return BUY_STEP[product.category] || 1
+}
+
 // 選到的商品線 → 它們涵蓋的分類。空陣列代表沒有限制（規劃器收到 null 就是不過濾）。
 export function categoriesOfLines(lineKeys) {
   if (!lineKeys || lineKeys.length === 0) return null
