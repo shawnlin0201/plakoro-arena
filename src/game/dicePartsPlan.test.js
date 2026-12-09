@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { planPurchase, planWithUpcoming, unbuyableParts } from './dicePartsPlan'
+import { planAlternatives, planPurchase, planWithUpcoming, requiredParts, totalPieces, unbuyableParts } from './dicePartsPlan'
+import { shortfall } from './dicePartsPlan'
 import { LINE_KEYS, categoriesOfLines, productParts } from '../data/productParts'
 
 // 寫死日期，否則「哪些商品上市了」會跟著今天跑，測試就會在某一天自己變色。
@@ -73,5 +74,97 @@ describe('購買規劃的商品線限定', () => {
 
     expect(everywhere.convex.くさ).toBeUndefined()
     expect(inExpedition.convex.くさ).toBe(1)
+  })
+})
+
+
+describe('問號面（任意）', () => {
+  const die = extra => ({
+    convexType: 'くさ', concaveType: 'あく',
+    singleSlots: [{ kind: 'single', type: 'くさ' }, { kind: 'single', type: 'くさ' }],
+    dualSlots: [{ kind: 'dual', types: ['くさ', 'くさ'] }, { kind: 'dual', types: ['くさ', 'くさ'] }],
+    ...extra
+  })
+
+  it('一顆骰永遠是六件，標成任意也一樣', () => {
+    expect(totalPieces(requiredParts([die()]))).toBe(6)
+    expect(totalPieces(requiredParts([die({ convexAny: true })]))).toBe(6)
+  })
+
+  it('任意面進的是萬用計數，不是指定零件', () => {
+    const need = requiredParts([die({
+      convexAny: true,
+      singleSlots: [{ kind: 'single', any: true }, { kind: 'single', type: 'くさ' }],
+      dualSlots: [{ kind: 'dual', any: true }, { kind: 'dual', types: ['くさ', 'くさ'] }]
+    })])
+    expect(need.convexAny).toBe(1)
+    expect(need.singleAny).toBe(1)
+    expect(need.dualAny).toBe(1)
+    expect(need.convex).toEqual({})
+    expect(need.single).toEqual({ くさ: 1 })
+    expect(need.dual).toEqual({ 'くさ+くさ': 1 })
+  })
+
+  // 問號的用處就在這裡：指定得越少，湊齊越便宜。
+  it('標成任意只會讓答案更便宜或一樣，不會更貴', () => {
+    const pinned = planPurchase(shortfall(requiredParts([die(), die(), die()]), {}), { asOf: AS_OF })
+    const loose = planPurchase(shortfall(requiredParts([
+      die({ dualSlots: [{ kind: 'dual', any: true }, { kind: 'dual', any: true }] }),
+      die({ dualSlots: [{ kind: 'dual', any: true }, { kind: 'dual', any: true }] }),
+      die({ dualSlots: [{ kind: 'dual', any: true }, { kind: 'dual', any: true }] })
+    ]), {}), { asOf: AS_OF })
+    expect(loose.complete).toBe(true)
+    expect(loose.totalJpy).toBeLessThanOrEqual(pinned.totalJpy)
+  })
+
+  // 探險盒整條線沒有半骰，所以連「隨便一片凸面」都給不出來 —— 那是整個插槽都買不到，
+  // 跟「這個屬性沒人賣」是不同的一句話。
+  it('整個插槽都買不到時，萬用需求也會被列進買不到', () => {
+    const gap = { ...shortfall(requiredParts([die({ convexAny: true })]), {}) }
+    const out = unbuyableParts(gap, productParts, AS_OF, categoriesOfLines(['expedition']))
+    expect(out.convexAny).toBe(1)
+  })
+})
+
+describe('其他湊法', () => {
+  const gapOfDice = dice => shortfall(requiredParts(dice), {})
+  const pureGrass = {
+    convexType: 'くさ', concaveType: 'あく', deadFace: 'concave',
+    singleSlots: [{ kind: 'single', type: 'くさ' }, { kind: 'single', type: 'くさ' }],
+    dualSlots: [{ kind: 'dual', types: ['くさ', 'くさ'] }, { kind: 'dual', types: ['くさ', 'くさ'] }]
+  }
+
+  it('每個替代方案都湊得齊，而且跟主方案不一樣', () => {
+    const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
+    const base = planPurchase(gap, { asOf: AS_OF })
+    const alts = planAlternatives(gap, { asOf: AS_OF })
+
+    expect(alts.length).toBeGreaterThan(0)
+    const baseSig = base.boxes.map(b => b.product.key + '*' + b.qty).sort().join(',')
+    alts.forEach(a => {
+      expect(a.plan.complete).toBe(true)
+      expect(a.plan.boxes.map(b => b.product.key + '*' + b.qty).sort().join(',')).not.toBe(baseSig)
+    })
+  })
+
+  it('替代方案真的不含它要替掉的那個商品', () => {
+    const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
+    planAlternatives(gap, { asOf: AS_OF }).forEach(a => {
+      expect(a.plan.boxes.some(b => b.product.key === a.instead.key)).toBe(false)
+    })
+  })
+
+  it('照價錢排序，而且不超過 limit', () => {
+    const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
+    const alts = planAlternatives(gap, { asOf: AS_OF, limit: 2 })
+    expect(alts.length).toBeLessThanOrEqual(2)
+    const costs = alts.map(a => a.plan.totalJpy)
+    expect(costs).toEqual([...costs].sort((a, b) => a - b))
+  })
+
+  it('主方案本身湊不齊時不給替代方案', () => {
+    const gap = gapOf({ dual: { 'かくとう+ほのお': 1 } })
+    expect(planPurchase(gap, { asOf: AS_OF }).complete).toBe(false)
+    expect(planAlternatives(gap, { asOf: AS_OF })).toEqual([])
   })
 })

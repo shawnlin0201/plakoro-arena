@@ -608,6 +608,8 @@
       "concaveTitle": "凹面のエネルギーを選択",
       "singleTitle": "単色チップを選択",
       "dualTitle": "2色チップを選択",
+      "any": "? 任意（未決定）",
+      "anyHint": "パーツ購入では「何でも可」、ダイス振りと確率表では「未装着」として扱います。",
       "dualHint": "上下それぞれでエネルギータイプを選択",
       "dualSlotLabel": "エネルギー{n}",
       "close": "閉じる"
@@ -929,8 +931,14 @@
       "single": "単エネチップ",
       "dual": "双エネチップ"
     },
-    "anyConvex": "凸面（任意）",
-    "anyConcave": "凹面（任意）",
+    "any": {
+      "convexAny": "凸面（任意）",
+      "concaveAny": "凹面（任意）",
+      "singleAny": "単エネチップ（任意）",
+      "dualAny": "双エネチップ（任意）"
+    },
+    "altTitle": "別の揃え方",
+    "altWithout": "「{name}」を使わないなら ─ {boxes} 箱",
     "total": "合計 {boxes} 箱",
     "alreadyHave": "必要なパーツは揃っています。",
     "approximate": "組み合わせが多いため、見つかった最良案です（最少箱数の保証はありません）。",

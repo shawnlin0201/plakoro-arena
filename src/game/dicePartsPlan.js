@@ -19,20 +19,27 @@ export function dualKey(a, b) {
 // Parts needed to build `dice` from nothing. Counts pieces, not faces: two dice that both want
 // a 火 convex half need two halves, even though it's "the same" face.
 export function requiredParts(dice) {
-  const need = { convex: {}, concave: {}, single: {}, dual: {}, convexAny: 0, concaveAny: 0 }
+  const need = emptyParts()
   const bump = (kind, key) => { need[kind][key] = (need[kind][key] || 0) + 1 }
   dice.forEach(die => {
-    // A die marked with a dead face needs *a* half from that pool, not a particular one: the
-    // face can never show a useful type, so which type is printed on it is irrelevant. Pinning
-    // it to a specific type would send the player shopping for a part they don't need — for
-    // three pure-fire dice that was two extra boxes of nothing.
-    if (die.deadFace === 'convex') { need.convexAny += 1 }
+    // Two different things both land in the wildcard counters, and they mean the same thing to
+    // a shopper. A dead face can never show a useful type, so which type is printed on it is
+    // irrelevant — pinning it to a specific one sends the player shopping for a part they don't
+    // need (for three pure-fire dice that was two extra boxes of nothing). A face the player
+    // marked "?" hasn't been decided yet, so anything that fits the socket will do.
+    if (die.deadFace === 'convex' || die.convexAny) { need.convexAny += 1 }
     else if (die.convexType) bump('convex', die.convexType)
-    if (die.deadFace === 'concave') { need.concaveAny += 1 }
+    if (die.deadFace === 'concave' || die.concaveAny) { need.concaveAny += 1 }
     else if (die.concaveType) bump('concave', die.concaveType)
-    ;(die.singleSlots || []).forEach(s => { if (s && s.type) bump('single', s.type) })
+    ;(die.singleSlots || []).forEach(s => {
+      if (!s) return
+      if (s.any) need.singleAny += 1
+      else if (s.type) bump('single', s.type)
+    })
     ;(die.dualSlots || []).forEach(s => {
-      if (s && s.types && s.types[0] && s.types[1]) bump('dual', dualKey(s.types[0], s.types[1]))
+      if (!s) return
+      if (s.any) need.dualAny += 1
+      else if (s.types && s.types[0] && s.types[1]) bump('dual', dualKey(s.types[0], s.types[1]))
     })
   })
   return need
@@ -42,33 +49,42 @@ export function requiredParts(dice) {
 // figures like "this set is 24 pieces".
 const GROUPS = ['convex', 'concave', 'single', 'dual']
 
+// Each named pool has a wildcard counter beside it: pieces where only the socket is decided.
+// Kept as a table rather than spelled out at each site, because the rule is identical for all
+// four and the two that existed first were already duplicated three times between them.
+const WILDCARD_OF = { convex: 'convexAny', concave: 'concaveAny', single: 'singleAny', dual: 'dualAny' }
+const WILDCARDS = GROUPS.map(pool => ({ pool, any: WILDCARD_OF[pool] }))
+
+export const ANY_KEYS = WILDCARDS.map(w => w.any)
+
+function emptyParts() {
+  return { convex: {}, concave: {}, single: {}, dual: {}, convexAny: 0, concaveAny: 0, singleAny: 0, dualAny: 0 }
+}
+
 export function totalPieces(parts) {
   const specific = GROUPS.reduce(
     (sum, k) => sum + Object.values(parts[k] || {}).reduce((a, b) => a + b, 0), 0)
-  return specific + (parts.convexAny || 0) + (parts.concaveAny || 0)
+  return specific + ANY_KEYS.reduce((sum, k) => sum + (parts[k] || 0), 0)
 }
 
 // What `need` still lacks once `owned` is applied. Both are the same shape; a part you own more
 // of than you need simply doesn't appear in the result.
 export function shortfall(need, owned) {
-  const out = { convex: {}, concave: {}, single: {}, dual: {}, convexAny: 0, concaveAny: 0 }
-  const leftover = { convex: 0, concave: 0 }
+  const out = emptyParts()
   GROUPS.forEach(kind => {
     Object.entries(need[kind] || {}).forEach(([key, n]) => {
       const have = (owned && owned[kind] && owned[kind][key]) || 0
       if (n > have) out[kind][key] = n - have
     })
   })
-  // Halves owned beyond what the named requirements used are still halves, and a dead face will
-  // take any of them — so they're counted against the wildcard before anything is bought.
-  ;['convex', 'concave'].forEach(pool => {
+  // Pieces owned beyond what the named requirements used still sit in the box, and a wildcard
+  // will take any of them — so they're counted against it before anything is bought.
+  WILDCARDS.forEach(({ pool, any }) => {
     const ownedTotal = Object.values((owned && owned[pool]) || {}).reduce((a, b) => a + b, 0)
     const usedByNamed = Object.entries(need[pool] || {}).reduce(
       (sum, [key, n]) => sum + Math.min(n, ((owned && owned[pool] && owned[pool][key]) || 0)), 0)
-    leftover[pool] = Math.max(0, ownedTotal - usedByNamed)
+    out[any] = Math.max(0, (need[any] || 0) - Math.max(0, ownedTotal - usedByNamed))
   })
-  out.convexAny = Math.max(0, (need.convexAny || 0) - leftover.convex)
-  out.concaveAny = Math.max(0, (need.concaveAny || 0) - leftover.concave)
   return out
 }
 
@@ -90,10 +106,10 @@ function coverage(gap, product) {
       covered += Math.min(n, (p[kind] && p[kind][key]) || 0)
     })
   })
-  // Any half from the right pool satisfies a dead face, so the whole pool counts — minus what
-  // this box's halves were already credited for against a named requirement.
-  ;['convex', 'concave'].forEach(pool => {
-    const wildcard = gap[pool + 'Any'] || 0
+  // Any piece from the right pool satisfies a wildcard, so the whole pool counts — minus what
+  // this box was already credited for against a named requirement.
+  WILDCARDS.forEach(({ pool, any }) => {
+    const wildcard = gap[any] || 0
     if (wildcard <= 0) return
     const namedUse = Object.entries(gap[pool] || {}).reduce(
       (sum, [key, n]) => sum + Math.min(n, (p[pool] && p[pool][key]) || 0), 0)
@@ -104,18 +120,18 @@ function coverage(gap, product) {
 
 function subtract(gap, product, times = 1) {
   const p = partsOf(product)
-  const out = { convex: {}, concave: {}, single: {}, dual: {}, convexAny: 0, concaveAny: 0 }
+  const out = emptyParts()
   GROUPS.forEach(kind => {
     Object.entries(gap[kind] || {}).forEach(([key, n]) => {
       const left = n - ((p[kind] && p[kind][key]) || 0) * times
       if (left > 0) out[kind][key] = left
     })
   })
-  ;['convex', 'concave'].forEach(pool => {
+  WILDCARDS.forEach(({ pool, any }) => {
     const namedUse = Object.entries(gap[pool] || {}).reduce(
       (sum, [key, n]) => sum + Math.min(n, ((p[pool] && p[pool][key]) || 0) * times), 0)
     const spare = Math.max(0, poolTotal(p[pool]) * times - namedUse)
-    out[pool + 'Any'] = Math.max(0, (gap[pool + 'Any'] || 0) - spare)
+    out[any] = Math.max(0, (gap[any] || 0) - spare)
   })
   return out
 }
@@ -310,16 +326,62 @@ export function planWithUpcoming(gap, { products = productParts, asOf = new Date
   }
 }
 
+// Other ways to cover the same gap, each one the best answer available if you refuse a single
+// product from the recommended plan.
+//
+// "Three Charmander sets" is a correct answer and a useless one to a player who can only find
+// two — and the thing they want to know next is not the second-cheapest combination in the
+// abstract, it's what replaces the Charmander. So the alternatives are generated by striking
+// one product out and re-planning, which is the same question asked out loud.
+//
+// Costs one search per distinct product in the plan — a handful — rather than collecting every
+// solution during the main search, which on a 27-product catalogue is where the node budget
+// goes to die.
+function signature(plan) {
+  return plan.boxes.map(b => b.product.key + '*' + b.qty).sort().join(',')
+}
+
+export function planAlternatives(gap, { products = productParts, asOf = new Date(), preferVariety = false, categories = null, limit = 3 } = {}) {
+  const base = planPurchase(gap, { products, asOf, preferVariety, categories })
+  if (!base.complete || base.boxes.length === 0) return []
+
+  const seen = new Set([signature(base)])
+  const found = []
+  base.boxes.forEach(b => {
+    const without = products.filter(p => p.key !== b.product.key)
+    const alt = planPurchase(gap, { products: without, asOf, preferVariety, categories })
+    if (!alt.complete) return
+    const sig = signature(alt)
+    if (seen.has(sig)) return
+    seen.add(sig)
+    found.push({ instead: b.product, plan: alt })
+  })
+
+  // Cheapest first, then fewest boxes — the same order the main recommendation is chosen by, so
+  // the list reads as "next best, next best" rather than as an arbitrary pile.
+  return found
+    .sort((a, b) => a.plan.totalJpy - b.plan.totalJpy || a.plan.totalBoxes - b.plan.totalBoxes)
+    .slice(0, limit)
+}
+
+
 // Which parts no confirmed product sells at all. A player staring at "you still need 3 of these"
 // deserves to know when the answer is "you can't buy that yet" rather than "buy more boxes".
 export function unbuyableParts(gap, products = productParts, asOf = new Date(), categories = null) {
   const usable = products.filter(p => p.status === 'confirmed' && isReleased(p, asOf) && inCategories(p, categories))
-  const out = { convex: {}, concave: {}, single: {}, dual: {} }
+  const out = emptyParts()
   GROUPS.forEach(kind => {
     Object.entries(gap[kind] || {}).forEach(([key, n]) => {
       const anywhere = usable.some(p => (partsOf(p)[kind] || {})[key] > 0)
       if (!anywhere) out[kind][key] = n
     })
+  })
+  // A wildcard is only unbuyable when the whole socket is: nothing on sale holds any piece of
+  // that kind. Rare, but it is exactly what happens to a fixed face when the only ticked
+  // product line ships chips and no half-dice.
+  WILDCARDS.forEach(({ pool, any }) => {
+    if (!(gap[any] > 0)) return
+    if (!usable.some(p => poolTotal(partsOf(p)[pool]) > 0)) out[any] = gap[any]
   })
   return out
 }

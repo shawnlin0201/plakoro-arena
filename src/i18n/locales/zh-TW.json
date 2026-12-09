@@ -608,6 +608,8 @@
       "concaveTitle": "選擇凹面能量",
       "singleTitle": "選擇單能量晶片",
       "dualTitle": "選擇雙能量晶片",
+      "any": "? 任意（還沒決定）",
+      "anyHint": "購入零件會當成「什麼都行」；擲骰與機率表會當成這一面還沒插上去。",
       "dualHint": "分別為上下兩格選擇能量類型",
       "dualSlotLabel": "能量{n}",
       "close": "關閉"
@@ -929,8 +931,14 @@
       "single": "單晶片",
       "dual": "雙晶片"
     },
-    "anyConvex": "凸面（任意）",
-    "anyConcave": "凹面（任意）",
+    "any": {
+      "convexAny": "凸面（任意）",
+      "concaveAny": "凹面（任意）",
+      "singleAny": "單晶片（任意）",
+      "dualAny": "雙晶片（任意）"
+    },
+    "altTitle": "其他湊法",
+    "altWithout": "不用「{name}」的話 ─ {boxes} 盒",
     "total": "合計 {boxes} 盒",
     "alreadyHave": "現有零件已足夠，不用再買。",
     "approximate": "商品組合數過多，此為找到的最佳解，未必是絕對最少盒數。",

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { randomDie, faceTypes, FACE_KEYS, CONVEX_TYPES, CONCAVE_TYPES, CHIP_TYPES } from '../../game/diceParts'
+import { randomDie, faceTypes, isAnyFace, FACE_KEYS, CONVEX_TYPES, CONCAVE_TYPES, CHIP_TYPES } from '../../game/diceParts'
 import { asset } from '../../data/assetPath'
 import MoveOddsView from './MoveOddsView.vue'
 import DicePartsPlanView from './DicePartsPlanView.vue'
@@ -217,11 +217,45 @@ function closePicker() {
 function isTypeSelected(type) {
   const meta = currentMeta.value
   const die = editingDie.value
-  if (!meta || !die) return false
+  if (!meta || !die || anySelected.value) return false
   if (meta.kind === 'convex') return die.convexType === type
   if (meta.kind === 'concave') return die.concaveType === type
   if (meta.kind === 'single') return die.singleSlots[meta.slotIndex].type === type
   return false
+}
+
+// 未決定的面畫成招式費用那顆無色能量，而不是一個寫著「任意」的框。玩家在招式卡上已經
+// 讀過這顆圖示一百次，它的意思就是「什麼能量都行」—— 那正是這一面對購物清單的意思，
+// 所以借用它比再發明一套說法好懂。
+//
+// 無色不是第十種屬性，不能插在骰子上，所以它不在 CHIP_TYPES 裡，也不會被當成屬性存進
+// 骰面；`any` 旗標才是真正被記下來的東西，這顆圖示只是它的樣子。
+const ANY_ENERGY = '無色'
+
+function anyChipTypes(faceKey) {
+  return faceKey === 'dual1' || faceKey === 'dual2' ? [ANY_ENERGY, ANY_ENERGY] : [ANY_ENERGY]
+}
+
+// 選了屬性就等於決定了，`any` 會被清掉；反過來也一樣。
+const anySelected = computed(() =>
+  !!editingSlot.value && isAnyFace(editingDie.value, editingSlot.value.faceKey))
+
+function clearAny(die, meta) {
+  if (meta.kind === 'convex') die.convexAny = false
+  else if (meta.kind === 'concave') die.concaveAny = false
+  else if (meta.kind === 'single') die.singleSlots[meta.slotIndex].any = false
+  else if (meta.kind === 'dual') die.dualSlots[meta.slotIndex].any = false
+}
+
+function pickAny() {
+  const meta = currentMeta.value
+  const die = editingDie.value
+  if (!die || !meta) return
+  if (meta.kind === 'convex') die.convexAny = true
+  else if (meta.kind === 'concave') die.concaveAny = true
+  else if (meta.kind === 'single') die.singleSlots[meta.slotIndex] = { ...die.singleSlots[meta.slotIndex], kind: 'single', any: true }
+  else if (meta.kind === 'dual') die.dualSlots[meta.slotIndex] = { ...die.dualSlots[meta.slotIndex], kind: 'dual', any: true }
+  closePicker()
 }
 
 // A dual-energy chip's 2 types are picked independently, one row of type icons per slot
@@ -237,6 +271,7 @@ function setDualType(idx, type) {
   const meta = currentMeta.value
   const die = editingDie.value
   if (!die || !meta || meta.kind !== 'dual') return
+  clearAny(die, meta)
   die.dualSlots[meta.slotIndex].types[idx] = type
 }
 
@@ -254,6 +289,7 @@ function pickType(type) {
   const die = editingDie.value
   if (!die || !meta) return
 
+  clearAny(die, meta)
   if (meta.kind === 'convex') {
     die.convexType = type
   } else if (meta.kind === 'concave') {
@@ -302,10 +338,14 @@ function applyPureType(die, mainType, oppositeType) {
     die.concaveType = mainType
     if (oppositeType) die.convexType = oppositeType
   }
-  die.singleSlots[0].type = mainType
-  die.singleSlots[1].type = mainType
-  die.dualSlots[0].types = [mainType, mainType]
-  die.dualSlots[1].types = [mainType, mainType]
+  // 套用純屬骰就是把每一面都決定掉，所以留著的問號要一起清乾淨 —— 不清的話畫面上是
+  // 滿滿一色，底下卻還有一面是「未決定」。
+  die.convexAny = false
+  die.concaveAny = false
+  die.singleSlots[0] = { kind: 'single', type: mainType }
+  die.singleSlots[1] = { kind: 'single', type: mainType }
+  die.dualSlots[0] = { kind: 'dual', types: [mainType, mainType] }
+  die.dualSlots[1] = { kind: 'dual', types: [mainType, mainType] }
 }
 
 function commitQuickApply(setIndexes) {
@@ -957,6 +997,13 @@ async function exportProbImage() {
                 :types="faceTypes(die, row.key)"
                 :size="CELL"
               />
+              <!-- 未決定的面是一顆真的晶片，只是還沒決定顏色，所以畫成無色能量而不是
+                   空框 —— 空的虛線框留給真的沒有東西的槽。 -->
+              <ChipIcon
+                v-else-if="isAnyFace(die, row.key)"
+                :types="anyChipTypes(row.key)"
+                :size="CELL"
+              />
               <div v-else :style="{ width: CELL + 'rem', height: CELL + 'rem', borderRadius: '0.5rem', border: '0.125rem dashed var(--sub)', flexShrink: 0 }"></div>
             </div>
           </template>
@@ -986,6 +1033,25 @@ async function exportProbImage() {
       >✕</button>
       <div class="modal-title">{{ t(pickerTitleKey) }}</div>
       <div v-if="hasCompare" style="font-size:0.75rem; font-weight:800; color:var(--sub); text-align:center; margin:-0.25rem 0 0.5rem;">{{ t('diceBuilder.set', { label: SET_LABELS[editingSlot.setIndex] }) }} ・ {{ t('diceBuilder.die', { n: editingSlot.dieIndex + 1 }) }}</div>
+
+      <!-- 自成一排而不是混進屬性格裡：挑屬性是決定這一面，按這顆是宣告還沒決定，兩者
+           不是同一種選擇。但畫的是同樣大小的晶片，因為它在骰面上也會長成那樣。 -->
+      <div style="display:flex; justify-content:center; padding-bottom:0.5rem;">
+        <div
+          role="button"
+          :aria-label="t('diceBuilder.picker.any')"
+          :aria-pressed="anySelected"
+          :style="{
+            borderRadius: '0.625rem', padding: '0.1875rem', cursor: 'pointer',
+            background: anySelected ? 'rgba(174,255,62,.45)' : 'transparent',
+            outline: anySelected ? '0.1875rem solid #AEFF3E' : '0.125rem solid var(--line)'
+          }"
+          @click="pickAny"
+        >
+          <ChipIcon :types="editingSlot ? anyChipTypes(editingSlot.faceKey) : ['無色']" :size="2.75" />
+        </div>
+      </div>
+      <div style="font-size:0.625rem; color:var(--sub); text-align:center; line-height:1.6; margin:-0.125rem 0 0.625rem;">{{ t('diceBuilder.picker.anyHint') }}</div>
 
       <template v-if="currentMeta && currentMeta.kind === 'dual'">
         <div style="font-size:0.75rem; color:var(--sub); text-align:center; margin:-0.25rem 0 0.625rem;">{{ t('diceBuilder.picker.dualHint') }}</div>

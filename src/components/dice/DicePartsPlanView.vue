@@ -11,7 +11,7 @@ import {
   CATEGORY_ORDER, LINE_KEYS, PRODUCT_LINES, TYPE_TO_ZH,
   categoriesOfLines, isReleased, productParts, releaseIsMonthOnly
 } from '../../data/productParts'
-import { requiredParts, shortfall, planWithUpcoming, totalPieces, unbuyableParts } from '../../game/dicePartsPlan'
+import { planAlternatives, requiredParts, shortfall, planWithUpcoming, totalPieces, unbuyableParts } from '../../game/dicePartsPlan'
 import ChipIcon from './ChipIcon.vue'
 
 const props = defineProps({
@@ -160,6 +160,17 @@ const blocked = computed(() => {
 const blockedRows = computed(() => partRows(blocked.value))
 const nothingToBuy = computed(() => totalPieces(gap.value) === 0)
 
+// Other complete answers, each one "what if I can't get that box". Collapsed by default: the
+// recommendation is the answer, and three more lists opened under it would bury it.
+const alternatives = computed(() => planAlternatives(gap.value, {
+  asOf: now(), preferVariety: preferVariety.value, categories: activeCategories.value
+}))
+const altOpen = ref(false)
+
+function boxSummary(plan) {
+  return plan.boxes.map(b => b.product.shortName + ' ×' + b.qty).join('、')
+}
+
 // Rows for a parts table: one line per distinct piece, with the wildcard halves last since
 // "any concave" is a weaker statement than a named type and reads better after the specifics.
 function partRows(parts) {
@@ -172,6 +183,8 @@ function partRows(parts) {
   })
   if (parts.convexAny) push('convexAny', null, parts.convexAny)
   if (parts.concaveAny) push('concaveAny', null, parts.concaveAny)
+  if (parts.singleAny) push('singleAny', null, parts.singleAny)
+  if (parts.dualAny) push('dualAny', null, parts.dualAny)
   return rows
 }
 
@@ -179,9 +192,20 @@ const needRows = computed(() => partRows(need.value))
 
 // A dual chip's key is "typeA+typeB"; both halves get an icon so a same-type chip reads as the
 // single printed piece it is rather than as two separate chips.
+const ANY_ROW_KINDS = ['convexAny', 'concaveAny', 'singleAny', 'dualAny']
+
 function iconsFor(row) {
-  if (row.kind === 'convexAny' || row.kind === 'concaveAny') return []
+  if (ANY_ROW_KINDS.includes(row.kind)) return []
   return row.key.split('+')
+}
+
+// The icon for a row, where a wildcard draws the move cards' colourless energy — the same
+// piece the builder puts on an undecided face, so the two screens agree about what it looks
+// like. Kept apart from `iconsFor`, which feeds the text column: spelling "無色" out beside a
+// row already labelled 「單晶片（任意）」 says the same thing twice.
+function chipFor(row) {
+  if (!ANY_ROW_KINDS.includes(row.kind)) return iconsFor(row)
+  return row.kind === 'dualAny' ? ['無色', '無色'] : ['無色']
 }
 
 // Expands the counts into one entry per physical piece, so the sheet can just show the pieces.
@@ -198,8 +222,7 @@ function piecesOf(product, kind) {
 const PIECE_KINDS = ['convex', 'concave', 'single', 'dual']
 
 function partLabel(row) {
-  if (row.kind === 'convexAny') return t('partsPlan.anyConvex')
-  if (row.kind === 'concaveAny') return t('partsPlan.anyConcave')
+  if (ANY_ROW_KINDS.includes(row.kind)) return t('partsPlan.any.' + row.kind)
   return t('partsPlan.kind.' + row.kind)
 }
 
@@ -239,7 +262,7 @@ function typeText(type) {
             style="display:flex; align-items:center; gap:0.375rem; background:var(--card); border-radius:0.5rem; padding:0.3125rem 0.5rem;"
           >
             <span style="font-size:0.625rem; font-weight:800; color:var(--sub); width:4.5rem; flex-shrink:0;">{{ partLabel(row) }}</span>
-            <ChipIcon v-if="iconsFor(row).length" :types="iconsFor(row)" :size="1.375" />
+            <ChipIcon v-if="chipFor(row).length" :types="chipFor(row)" :size="1.375" />
             <span style="font-size:0.6875rem; color:var(--sub); font-weight:700; flex:1; min-width:0;">
               {{ iconsFor(row).map(typeText).filter(Boolean).join('+') }}
             </span>
@@ -352,6 +375,32 @@ function typeText(type) {
           <div v-if="!plan.optimal" style="font-size:0.5625rem; color:var(--sub); font-weight:700; padding-top:0.125rem;">
             {{ t('partsPlan.approximate') }}
           </div>
+
+          <!-- "Three Charmander sets" is a correct answer that a player who can only find two
+               can't use. Each row is the best plan available if that one product is off the
+               table, which is the question they'd ask next. -->
+          <template v-if="alternatives.length">
+            <div
+              style="display:flex; align-items:center; gap:0.375rem; padding-top:0.5rem; cursor:pointer;"
+              @click="altOpen = !altOpen"
+            >
+              <span :style="{ fontSize:'0.625rem', color:'var(--sub)', transform: altOpen ? 'rotate(90deg)' : 'none', transition:'transform .12s' }">▶</span>
+              <span style="font-size:0.6875rem; font-weight:800; color:var(--ink); flex:1;">{{ t('partsPlan.altTitle') }}</span>
+              <span style="font-size:0.625rem; color:var(--sub); font-weight:700;">{{ alternatives.length }}</span>
+            </div>
+            <div v-if="altOpen" style="display:flex; flex-direction:column; gap:0.25rem; padding-top:0.25rem;">
+              <div
+                v-for="a in alternatives"
+                :key="a.instead.key"
+                style="background:var(--card); border-radius:0.5rem; padding:0.375rem 0.5rem;"
+              >
+                <div style="font-size:0.5625rem; font-weight:800; color:var(--sub); padding-bottom:0.125rem;">
+                  {{ t('partsPlan.altWithout', { name: a.instead.shortName, boxes: a.plan.totalBoxes }) }}
+                </div>
+                <div style="font-size:0.6875rem; font-weight:700; color:var(--ink); line-height:1.5;">{{ boxSummary(a.plan) }}</div>
+              </div>
+            </div>
+          </template>
 
           <!-- Only shown when an announced box would genuinely do better; a future product that
                costs more is not worth telling anyone to wait for. -->

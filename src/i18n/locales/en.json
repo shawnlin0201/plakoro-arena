@@ -608,6 +608,8 @@
       "concaveTitle": "Choose concave energy",
       "singleTitle": "Choose single-energy chip",
       "dualTitle": "Choose dual-energy chip",
+      "any": "? Any (undecided)",
+      "anyHint": "Counted as \"anything fits\" when planning parts, and as an empty socket when rolling.",
       "dualHint": "Pick an energy type for each half",
       "dualSlotLabel": "Energy {n}",
       "close": "Close"
@@ -929,8 +931,14 @@
       "single": "Single chip",
       "dual": "Dual chip"
     },
-    "anyConvex": "Convex (any)",
-    "anyConcave": "Concave (any)",
+    "any": {
+      "convexAny": "Convex (any)",
+      "concaveAny": "Concave (any)",
+      "singleAny": "Single chip (any)",
+      "dualAny": "Dual chip (any)"
+    },
+    "altTitle": "Other ways to cover it",
+    "altWithout": "Without {name} — {boxes} boxes",
     "total": "{boxes} boxes total",
     "alreadyHave": "You already have every part. Nothing to buy.",
     "approximate": "Too many combinations to search exhaustively — this is the best found, not provably the fewest boxes.",
