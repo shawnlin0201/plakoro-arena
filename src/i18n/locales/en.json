@@ -608,8 +608,7 @@
       "concaveTitle": "Choose concave energy",
       "singleTitle": "Choose single-energy chip",
       "dualTitle": "Choose dual-energy chip",
-      "any": "? Any (undecided)",
-      "anyHint": "Counted as \"anything fits\" when planning parts, and as an empty socket when rolling.",
+      "any": "Any (undecided)",
       "dualHint": "Pick an energy type for each half",
       "dualSlotLabel": "Energy {n}",
       "close": "Close"

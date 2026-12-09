@@ -608,8 +608,7 @@
       "concaveTitle": "選擇凹面能量",
       "singleTitle": "選擇單能量晶片",
       "dualTitle": "選擇雙能量晶片",
-      "any": "? 任意（還沒決定）",
-      "anyHint": "購入零件會當成「什麼都行」；擲骰與機率表會當成這一面還沒插上去。",
+      "any": "任意（還沒決定）",
       "dualHint": "分別為上下兩格選擇能量類型",
       "dualSlotLabel": "能量{n}",
       "close": "關閉"

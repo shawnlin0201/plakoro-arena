@@ -330,22 +330,38 @@ const quickApplyOppositeOptions = computed(() =>
   quickApplyOppositeIsConcave.value ? CONCAVE_TYPES : CONVEX_TYPES
 )
 
+// 無色在這裡是「這一步還沒決定」的選項，不是要插上去的屬性。主能量選無色＝整顆都還沒
+// 決定；副能量選無色＝那個固定面隨便哪一片都行，而那正是純屬骰最常見的狀況 —— 單屬骰
+// 一定有一面落在另一個池裡，它印什麼都用不到。
 function applyPureType(die, mainType, oppositeType) {
-  if (CONVEX_TYPES.includes(mainType)) {
-    die.convexType = mainType
-    if (oppositeType) die.concaveType = oppositeType
-  } else {
-    die.concaveType = mainType
-    if (oppositeType) die.convexType = oppositeType
-  }
-  // 套用純屬骰就是把每一面都決定掉，所以留著的問號要一起清乾淨 —— 不清的話畫面上是
-  // 滿滿一色，底下卻還有一面是「未決定」。
+  const anyMain = mainType === ANY_ENERGY
+  const anyOpposite = oppositeType === ANY_ENERGY
+
+  // 套用純屬骰就是重新決定每一面，所以先把舊的問號清乾淨，再依這次的選擇重畫 —— 不清
+  // 的話畫面上是滿滿一色，底下卻還留著上一輪的「未決定」。
   die.convexAny = false
   die.concaveAny = false
-  die.singleSlots[0] = { kind: 'single', type: mainType }
-  die.singleSlots[1] = { kind: 'single', type: mainType }
-  die.dualSlots[0] = { kind: 'dual', types: [mainType, mainType] }
-  die.dualSlots[1] = { kind: 'dual', types: [mainType, mainType] }
+
+  if (anyMain) {
+    die.convexAny = true
+    die.concaveAny = true
+  } else if (CONVEX_TYPES.includes(mainType)) {
+    die.convexType = mainType
+    if (anyOpposite) die.concaveAny = true
+    else if (oppositeType) die.concaveType = oppositeType
+  } else {
+    die.concaveType = mainType
+    if (anyOpposite) die.convexAny = true
+    else if (oppositeType) die.convexType = oppositeType
+  }
+
+  // 任意的槽留著原本的屬性當底圖，畫面讀的是 any 旗標，不會用到它。
+  die.singleSlots = [0, 1].map(i => anyMain
+    ? { kind: 'single', type: die.singleSlots[i].type, any: true }
+    : { kind: 'single', type: mainType })
+  die.dualSlots = [0, 1].map(i => anyMain
+    ? { kind: 'dual', types: [...die.dualSlots[i].types], any: true }
+    : { kind: 'dual', types: [mainType, mainType] })
 }
 
 function commitQuickApply(setIndexes) {
@@ -367,6 +383,11 @@ function commitQuickApply(setIndexes) {
 
 function pickQuickApplyMain(type) {
   quickApply.value.mainType = type
+  // 主能量都還沒決定的話，就沒有「另一極」可以挑了：兩個固定面都已經是任意。
+  if (type === ANY_ENERGY) {
+    pickQuickApplyOpposite(null)
+    return
+  }
   quickApply.value.step = 'opposite'
 }
 
@@ -1034,27 +1055,24 @@ async function exportProbImage() {
       <div class="modal-title">{{ t(pickerTitleKey) }}</div>
       <div v-if="hasCompare" style="font-size:0.75rem; font-weight:800; color:var(--sub); text-align:center; margin:-0.25rem 0 0.5rem;">{{ t('diceBuilder.set', { label: SET_LABELS[editingSlot.setIndex] }) }} ・ {{ t('diceBuilder.die', { n: editingSlot.dieIndex + 1 }) }}</div>
 
-      <!-- 自成一排而不是混進屬性格裡：挑屬性是決定這一面，按這顆是宣告還沒決定，兩者
-           不是同一種選擇。但畫的是同樣大小的晶片，因為它在骰面上也會長成那樣。 -->
-      <div style="display:flex; justify-content:center; padding-bottom:0.5rem;">
-        <div
-          role="button"
-          :aria-label="t('diceBuilder.picker.any')"
-          :aria-pressed="anySelected"
-          :style="{
-            borderRadius: '0.625rem', padding: '0.1875rem', cursor: 'pointer',
-            background: anySelected ? 'rgba(174,255,62,.45)' : 'transparent',
-            outline: anySelected ? '0.1875rem solid #AEFF3E' : '0.125rem solid var(--line)'
-          }"
-          @click="pickAny"
-        >
-          <ChipIcon :types="editingSlot ? anyChipTypes(editingSlot.faceKey) : ['無色']" :size="2.75" />
-        </div>
-      </div>
-      <div style="font-size:0.625rem; color:var(--sub); text-align:center; line-height:1.6; margin:-0.125rem 0 0.625rem;">{{ t('diceBuilder.picker.anyHint') }}</div>
-
       <template v-if="currentMeta && currentMeta.kind === 'dual'">
         <div style="font-size:0.75rem; color:var(--sub); text-align:center; margin:-0.25rem 0 0.625rem;">{{ t('diceBuilder.picker.dualHint') }}</div>
+        <!-- 這一顆管的是整片晶片，不是上下兩格其中一格，所以沒有併進下面的兩排裡 -->
+        <div style="display:flex; justify-content:center; padding-bottom:0.75rem;">
+          <div
+            role="button"
+            :aria-label="t('diceBuilder.picker.any')"
+            :aria-pressed="anySelected"
+            :style="{
+              width: '2.75rem', height: '2.75rem', borderRadius: '0.5rem', overflow: 'hidden',
+              background: '#fff', cursor: 'pointer',
+              border: anySelected ? '0.1875rem solid #AEFF3E' : '0.125rem solid var(--line)'
+            }"
+            @click="pickAny"
+          >
+            <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
+          </div>
+        </div>
         <div v-for="idx in [0, 1]" :key="idx" style="margin-bottom:0.75rem;">
           <div style="font-size:0.6875rem; font-weight:800; color:var(--sub); text-align:center; margin-bottom:0.3125rem;">{{ t('diceBuilder.picker.dualSlotLabel', { n: idx + 1 }) }}</div>
           <div style="display:flex; flex-wrap:wrap; gap:0.5rem; justify-content:center;">
@@ -1075,6 +1093,19 @@ async function exportProbImage() {
       </template>
 
       <div v-else style="display:flex; flex-wrap:wrap; gap:0.625rem; justify-content:center;">
+        <div
+          role="button"
+          :aria-label="t('diceBuilder.picker.any')"
+          :aria-pressed="anySelected"
+          @click="pickAny"
+          :style="{
+            width: '2.75rem', height: '2.75rem', borderRadius: '0.5rem', overflow: 'hidden',
+            background: '#fff', cursor: 'pointer',
+            border: anySelected ? '0.1875rem solid #AEFF3E' : '0.125rem solid var(--line)'
+          }"
+        >
+          <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
+        </div>
         <div
           v-for="ty in (currentMeta ? currentMeta.options : [])"
           :key="ty"
@@ -1109,6 +1140,14 @@ async function exportProbImage() {
         <div style="font-size:0.8125rem; font-weight:800; color:var(--sub); text-align:center; padding-bottom:0.375rem;">{{ t('diceBuilder.quickApplyStepMain') }}</div>
         <div style="display:flex; flex-wrap:wrap; gap:0.625rem; justify-content:center;">
           <div
+            role="button"
+            :aria-label="t('diceBuilder.picker.any')"
+            @click="pickQuickApplyMain(ANY_ENERGY)"
+            style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
+          >
+            <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
+          </div>
+          <div
             v-for="ty in CHIP_TYPES"
             :key="ty"
             @click="pickQuickApplyMain(ty)"
@@ -1126,6 +1165,14 @@ async function exportProbImage() {
           {{ t('diceBuilder.quickApplyStepOpposite', { face: t('diceBuilder.face.' + (quickApplyOppositeIsConcave ? 'concave' : 'convex')) }) }}
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:0.625rem; justify-content:center;">
+          <div
+            role="button"
+            :aria-label="t('diceBuilder.picker.any')"
+            @click="pickQuickApplyOpposite(ANY_ENERGY)"
+            style="width:2.75rem; height:2.75rem; border-radius:0.5rem; overflow:hidden; background:#fff; cursor:pointer; border:0.125rem solid var(--line);"
+          >
+            <img :src="asset('image/ICON/無色.png')" class="img-icon" :alt="t('diceBuilder.picker.any')">
+          </div>
           <div
             v-for="ty in quickApplyOppositeOptions"
             :key="ty"
