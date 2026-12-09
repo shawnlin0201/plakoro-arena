@@ -941,7 +941,9 @@
     "laterOption": "Once {names} is out, {boxes} boxes would cover it instead.",
     "category": {
       "starter": "Start sets",
-      "expeditionSmall": "Adventure boxes",
+      "expedition01": "Expedition EBC01",
+      "expedition02": "Expedition EBC02",
+      "evolution": "Evolution sets",
       "dx": "DX start set"
     },
     "preferVariety": "Spread across different sets",

@@ -940,7 +940,9 @@
     "laterOption": "等 {names} 上市後，改成 {boxes} 盒就能湊齊。",
     "category": {
       "starter": "啟程套組（預組）",
-      "expeditionSmall": "探險盒組",
+      "expedition01": "探險盒組 EBC01",
+      "expedition02": "探險盒組 EBC02",
+      "evolution": "進化套組",
       "dx": "DX 啟程套組"
     },
     "preferVariety": "盡量分散套組",

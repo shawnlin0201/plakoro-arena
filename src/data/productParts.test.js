@@ -24,11 +24,31 @@ describe('商品零件表', () => {
     expect(odd).toEqual([])
   })
 
+  // 分類標籤有兩處：晶片資訊頁（productInfo）跟組骰的購買規劃（partsPlan）。兩邊都要檢查，
+  // 而且要雙向檢查 —— 只檢查「少標籤」的話，資料改了分類名稱、而翻譯檔留著舊的那個 key，
+  // 兩邊都不會紅，但畫面上那一整組商品會從清單裡消失。
+  const LABEL_BLOCKS = [
+    ['productInfo', t => t.productInfo.category],
+    ['partsPlan', t => t.partsPlan.category]
+  ]
+
   it('每個分類在三種語言都有標籤', () => {
     const cats = [...new Set(productParts.map(p => p.category))]
     ;[['zh-TW', zhTW], ['en', en], ['ja', ja]].forEach(([loc, table]) => {
-      const missing = cats.filter(c => !table.productInfo.category[c])
-      expect(missing, `${loc} 缺這些分類的標籤`).toEqual([])
+      LABEL_BLOCKS.forEach(([where, pick]) => {
+        const missing = cats.filter(c => !pick(table)[c])
+        expect(missing, `${loc} 的 ${where} 缺這些分類的標籤`).toEqual([])
+      })
+    })
+  })
+
+  it('翻譯檔沒有多餘的分類標籤', () => {
+    const cats = new Set(productParts.map(p => p.category))
+    ;[['zh-TW', zhTW], ['en', en], ['ja', ja]].forEach(([loc, table]) => {
+      LABEL_BLOCKS.forEach(([where, pick]) => {
+        const orphan = Object.keys(pick(table)).filter(c => !cats.has(c))
+        expect(orphan, `${loc} 的 ${where} 有已經不存在的分類`).toEqual([])
+      })
     })
   })
 

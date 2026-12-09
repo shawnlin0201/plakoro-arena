@@ -7,7 +7,7 @@
 // so the less painful input is also the more reliable one.
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { TYPE_TO_ZH, isReleased, productParts, releaseIsMonthOnly } from '../../data/productParts'
+import { CATEGORY_ORDER, TYPE_TO_ZH, isReleased, productParts, releaseIsMonthOnly } from '../../data/productParts'
 import { requiredParts, shortfall, planWithUpcoming, totalPieces, unbuyableParts } from '../../game/dicePartsPlan'
 import ChipIcon from './ChipIcon.vue'
 
@@ -56,14 +56,17 @@ function clearOwned() {
 const buyable = computed(() => productParts.filter(p => p.status === 'confirmed'))
 // Grouped so the grid can carry a heading per kind — the categories are what a player thinks in
 // ("do I need another starter, or a small box?"), and the heading lets each tile drop the prefix.
-const CATEGORY_ORDER = ['starter', 'expeditionSmall', 'dx']
+//
+// 順序直接用 productParts 匯出的那一份，不另外抄一份。抄過一次的下場是：資料加了新分類，
+// 這裡沒跟上，那些盒子就從「我已有的」清單裡整批消失 —— 不報錯、畫面也正常，只是永遠
+// 登記不進去。共用同一個常數，productParts.test.js 的分類測試就一起守住這裡。
 const ownedGroups = computed(() =>
   CATEGORY_ORDER
     .map(cat => ({ cat, items: buyable.value.filter(p => p.category === cat) }))
     .filter(g => g.items.length))
 
-// Collapsed by default once something is recorded: the list is 16 tiles and its job is done as
-// soon as it's filled in, so it shouldn't keep pushing the actual answer off the screen.
+// Collapsed by default once something is recorded: the list runs to a couple of dozen tiles and
+// its job is done as soon as it's filled in, so it shouldn't push the actual answer off the screen.
 const ownedOpen = ref(false)
 
 // Which product's contents are being inspected. The grid tile only has room for a name and a

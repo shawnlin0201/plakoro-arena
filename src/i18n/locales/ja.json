@@ -941,7 +941,9 @@
     "laterOption": "{names} の発売後なら {boxes} 箱で揃います。",
     "category": {
       "starter": "スタートセット",
-      "expeditionSmall": "探検パック",
+      "expedition01": "エクスペディション EBC01",
+      "expedition02": "エクスペディション EBC02",
+      "evolution": "進化セット",
       "dx": "DX スタートセット"
     },
     "preferVariety": "なるべく別のセットに分散",
