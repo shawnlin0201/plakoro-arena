@@ -168,3 +168,28 @@ describe('其他湊法', () => {
     expect(planAlternatives(gap, { asOf: AS_OF })).toEqual([])
   })
 })
+
+
+// 同價的答案不只一種，而挑哪一個不能靠「搜尋先碰到誰」—— 那等於是商品在檔案裡的排列順序。
+describe('同價時的取捨', () => {
+  const pureFire = {
+    convexType: 'ほのお', concaveType: 'あく', concaveAny: true,
+    singleSlots: [{ kind: 'single', type: 'ほのお' }, { kind: 'single', type: 'ほのお' }],
+    dualSlots: [{ kind: 'dual', types: ['ほのお', 'ほのお'] }, { kind: 'dual', types: ['ほのお', 'ほのお'] }]
+  }
+  const gap = () => shortfall(requiredParts([pureFire, pureFire, pureFire]), {})
+
+  it('純火骰不會被推薦草屬套組', () => {
+    const plan = planPurchase(gap(), { asOf: AS_OF })
+    expect(plan.complete).toBe(true)
+    expect(plan.boxes.map(b => b.product.shortName)).toEqual(['小火龍 02'])
+    expect(plan.boxes[0].qty).toBe(3)
+  })
+
+  it('勾了分散才會換成不同款，而且不會更貴', () => {
+    const tight = planPurchase(gap(), { asOf: AS_OF })
+    const spread = planPurchase(gap(), { asOf: AS_OF, preferVariety: true })
+    expect(spread.boxes.length).toBeGreaterThan(tight.boxes.length)
+    expect(spread.totalJpy).toBe(tight.totalJpy)
+  })
+})

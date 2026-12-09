@@ -186,17 +186,30 @@ function exactPlan(gap, usable, { costCeiling, maxBoxes, preferVariety = false }
   let bestCost = costCeiling
   let bestBoxes = Infinity
   let bestSpread = Infinity
-  let bestDistinct = 0
+  // 「分散」要的是種類越多越好，預設要的是越少越好，所以起點不一樣。
+  let bestDistinct = preferVariety ? 0 : Infinity
   let bestPicks = null
   let nodes = 0
   const NODE_BUDGET = 200000
 
-  // Cost is never traded away: spreading only ever picks between answers that cost the same, so
-  // ticking the box can't quietly make the trip more expensive. Within that, fewest repeats wins,
-  // then most distinct products, then fewest boxes.
+  // Cost is never traded away: neither tiebreak below ever picks a dearer answer, so no option
+  // can quietly make the trip more expensive.
+  //
+  // By default, equally-priced answers are settled by the fewest *different* products. Three
+  // Charmander sets and two Charmanders plus a Bulbasaur cost the same and fill the same gap,
+  // but only one of them reads as an answer to "I'm building fire dice" — and it is also one
+  // product to hunt down instead of two, with spare parts in the colour being built rather than
+  // a colour that will never be used. Without this the search simply kept whichever it reached
+  // first, which is catalogue order, which is nothing to do with the player.
+  //
+  // Ticking "spread" asks for the opposite — fewest repeats, then most distinct — because a
+  // player collecting the figures would rather have three different boxes than three of one.
   const better = (cost, depth, spread, distinct) => {
     if (cost !== bestCost) return cost < bestCost
-    if (!preferVariety) return depth < bestBoxes
+    if (!preferVariety) {
+      if (depth !== bestBoxes) return depth < bestBoxes
+      return distinct < bestDistinct
+    }
     if (spread !== bestSpread) return spread < bestSpread
     if (distinct !== bestDistinct) return distinct > bestDistinct
     return depth < bestBoxes
