@@ -937,7 +937,7 @@
       "dualAny": "雙晶片（任意）"
     },
     "altTitle": "其他湊法",
-    "altWithout": "不用「{name}」的話 ─ {boxes} 盒",
+    "altSamePrice": "同價",
     "total": "合計 {boxes} 盒",
     "alreadyHave": "現有零件已足夠，不用再買。",
     "approximate": "商品組合數過多，此為找到的最佳解，未必是絕對最少盒數。",

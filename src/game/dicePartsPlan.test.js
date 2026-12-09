@@ -134,23 +134,53 @@ describe('其他湊法', () => {
     dualSlots: [{ kind: 'dual', types: ['くさ', 'くさ'] }, { kind: 'dual', types: ['くさ', 'くさ'] }]
   }
 
-  it('每個替代方案都湊得齊，而且跟主方案不一樣', () => {
+  const sig = boxes => boxes.map(b => b.product.key + '*' + b.qty).sort().join(',')
+
+  it('每個替代方案都湊得齊，而且彼此不重複、也不等於主方案', () => {
     const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
     const base = planPurchase(gap, { asOf: AS_OF })
     const alts = planAlternatives(gap, { asOf: AS_OF })
 
-    expect(alts.length).toBeGreaterThan(0)
-    const baseSig = base.boxes.map(b => b.product.key + '*' + b.qty).sort().join(',')
+    expect(alts.length).toBeGreaterThan(1)
+    const seen = new Set([sig(base.boxes)])
     alts.forEach(a => {
-      expect(a.plan.complete).toBe(true)
-      expect(a.plan.boxes.map(b => b.product.key + '*' + b.qty).sort().join(',')).not.toBe(baseSig)
+      // 湊得齊：把方案當成持有量扣掉之後不該還缺東西
+      const owned = { convex: {}, concave: {}, single: {}, dual: {} }
+      a.boxes.forEach(b => ['convex', 'concave', 'single', 'dual'].forEach(k =>
+        Object.entries(b.product[k] || {}).forEach(([t, n]) => {
+          owned[k][t] = (owned[k][t] || 0) + n * b.qty
+        })))
+      expect(totalPieces(shortfall(gap, owned))).toBe(0)
+
+      const s = sig(a.boxes)
+      expect(seen.has(s)).toBe(false)
+      seen.add(s)
     })
   })
 
-  it('替代方案真的不含它要替掉的那個商品', () => {
+  // 列表要錯開，不然六列會是同一組換一盒 —— 那等於只給一個答案。
+  it('列出來的方案彼此用到的商品要夠分散', () => {
+    const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
+    const alts = planAlternatives(gap, { asOf: AS_OF })
+    const products = new Set(alts.flatMap(a => a.boxes.map(b => b.product.key)))
+    expect(products.size).toBeGreaterThan(alts.length)
+  })
+
+  it('沒有方案帶著用不到的盒子', () => {
     const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
     planAlternatives(gap, { asOf: AS_OF }).forEach(a => {
-      expect(a.plan.boxes.some(b => b.product.key === a.instead.key)).toBe(false)
+      a.boxes.forEach(drop => {
+        const owned = { convex: {}, concave: {}, single: {}, dual: {} }
+        a.boxes.forEach(b => {
+          const qty = b === drop ? b.qty - 1 : b.qty
+          if (!qty) return
+          ;['convex', 'concave', 'single', 'dual'].forEach(k =>
+            Object.entries(b.product[k] || {}).forEach(([t, n]) => {
+              owned[k][t] = (owned[k][t] || 0) + n * qty
+            }))
+        })
+        expect(totalPieces(shortfall(gap, owned))).toBeGreaterThan(0)
+      })
     })
   })
 
@@ -158,7 +188,7 @@ describe('其他湊法', () => {
     const gap = gapOfDice([pureGrass, pureGrass, pureGrass])
     const alts = planAlternatives(gap, { asOf: AS_OF, limit: 2 })
     expect(alts.length).toBeLessThanOrEqual(2)
-    const costs = alts.map(a => a.plan.totalJpy)
+    const costs = alts.map(a => a.totalJpy)
     expect(costs).toEqual([...costs].sort((a, b) => a - b))
   })
 

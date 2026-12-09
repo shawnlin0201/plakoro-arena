@@ -160,8 +160,9 @@ const blocked = computed(() => {
 const blockedRows = computed(() => partRows(blocked.value))
 const nothingToBuy = computed(() => totalPieces(gap.value) === 0)
 
-// Other complete answers, each one "what if I can't get that box". Collapsed by default: the
-// recommendation is the answer, and three more lists opened under it would bury it.
+// Other complete answers, spread across as many different products as possible. Collapsed by
+// default: the recommendation is still the answer, and six more lists opened under it would
+// bury it.
 const alternatives = computed(() => planAlternatives(gap.value, {
   asOf: now(), preferVariety: preferVariety.value, categories: activeCategories.value
 }))
@@ -377,8 +378,8 @@ function typeText(type) {
           </div>
 
           <!-- "Three Charmander sets" is a correct answer that a player who can only find two
-               can't use. Each row is the best plan available if that one product is off the
-               table, which is the question they'd ask next. -->
+               can't use. These rows lean on deliberately different products, so one of them
+               should match whatever the shop actually has. -->
           <template v-if="alternatives.length">
             <div
               style="display:flex; align-items:center; gap:0.375rem; padding-top:0.5rem; cursor:pointer;"
@@ -390,14 +391,18 @@ function typeText(type) {
             </div>
             <div v-if="altOpen" style="display:flex; flex-direction:column; gap:0.25rem; padding-top:0.25rem;">
               <div
-                v-for="a in alternatives"
-                :key="a.instead.key"
+                v-for="(a, ai) in alternatives"
+                :key="ai"
                 style="background:var(--card); border-radius:0.5rem; padding:0.375rem 0.5rem;"
               >
-                <div style="font-size:0.5625rem; font-weight:800; color:var(--sub); padding-bottom:0.125rem;">
-                  {{ t('partsPlan.altWithout', { name: a.instead.shortName, boxes: a.plan.totalBoxes }) }}
+                <div style="display:flex; align-items:baseline; gap:0.3125rem; padding-bottom:0.125rem;">
+                  <span style="font-size:0.5625rem; font-weight:800; color:var(--sub);">{{ t('partsPlan.total', { boxes: a.totalBoxes }) }}</span>
+                  <span
+                    v-if="a.samePrice"
+                    style="font-size:0.5rem; font-weight:800; color:var(--ink); background:rgba(174,255,62,.35); border-radius:999px; padding:0.0625rem 0.3125rem;"
+                  >{{ t('partsPlan.altSamePrice') }}</span>
                 </div>
-                <div style="font-size:0.6875rem; font-weight:700; color:var(--ink); line-height:1.5;">{{ boxSummary(a.plan) }}</div>
+                <div style="font-size:0.6875rem; font-weight:700; color:var(--ink); line-height:1.5;">{{ boxSummary(a) }}</div>
               </div>
             </div>
           </template>

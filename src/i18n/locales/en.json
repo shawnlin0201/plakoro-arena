@@ -937,7 +937,7 @@
       "dualAny": "Dual chip (any)"
     },
     "altTitle": "Other ways to cover it",
-    "altWithout": "Without {name} — {boxes} boxes",
+    "altSamePrice": "same price",
     "total": "{boxes} boxes total",
     "alreadyHave": "You already have every part. Nothing to buy.",
     "approximate": "Too many combinations to search exhaustively — this is the best found, not provably the fewest boxes.",

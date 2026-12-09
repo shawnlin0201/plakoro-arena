@@ -937,7 +937,7 @@
       "dualAny": "双エネチップ（任意）"
     },
     "altTitle": "別の揃え方",
-    "altWithout": "「{name}」を使わないなら ─ {boxes} 箱",
+    "altSamePrice": "同額",
     "total": "合計 {boxes} 箱",
     "alreadyHave": "必要なパーツは揃っています。",
     "approximate": "組み合わせが多いため、見つかった最良案です（最少箱数の保証はありません）。",
