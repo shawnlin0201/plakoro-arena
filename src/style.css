@@ -372,6 +372,25 @@ html,body{margin:0;padding:0;width:100%;height:100%;height:100dvh;background:#1A
 .move-pick-list .mc-effect{white-space:normal; overflow:visible; text-overflow:clip;}
 .move-pick-list .mc-chara-row .txt{white-space:normal; overflow:visible; text-overflow:clip;}
 
+/* 分享用的挑選。外框畫在 outline 不是 border：border 會把這一格撐大 0.25rem，而
+   grid 的欄寬是算出來的，挑一招就讓整排跟著位移。outline 不佔版面。 */
+.move-pick-cell{position:relative; cursor:pointer; border-radius:0.875rem;
+  outline:0.125rem solid transparent; outline-offset:0.125rem;
+  transition:outline-color .12s ease, opacity .12s ease;}
+.move-pick-cell:focus-visible{outline-color:var(--sub);}
+.move-pick-cell.picked{outline-color:var(--ink);}
+/* 已經挑滿四招，剩下的點了沒反應 —— 先讓它看起來就是點不動的，比按下去沒事好。 */
+.move-pick-cell.full{opacity:.5;}
+/* 定位基準是卡面那一格（.odds-card），不是整格 —— 號碼要疊在卡圖上。 */
+.move-pick-badge{position:absolute; top:-0.3125rem; left:-0.3125rem; z-index:2;
+  min-width:1.25rem; height:1.25rem; padding:0 0.25rem; border-radius:0.625rem;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--ink); color:var(--card); border:0.125rem solid var(--card);
+  font-size:0.6875rem; font-weight:900; line-height:1;}
+@media (hover:hover){
+  .move-pick-cell:not(.picked):not(.full):hover{outline-color:var(--line);}
+}
+
 .move-select-panel{position:absolute; left:0; right:0; bottom:0; height:80%; z-index:30;
   background:var(--card); border-radius:1.375rem 1.375rem 0 0; box-shadow:0 -8px 24px rgba(0,0,0,.1);
   padding:0.5rem 0.625rem 0.625rem; display:flex; flex-direction:column;}
