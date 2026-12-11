@@ -208,6 +208,8 @@ export function rankCharacters(characters, movesById, options = {}) {
           character,
           mainType: build.mainType,
           secondaryType: build.secondaryType,
+          diceCount: build.dice.length,
+          dice: build.dice,
           metric,
           bands: detail,
           top: detail.flatMap(band => band.rotation.map((entry, i) => ({
@@ -229,6 +231,8 @@ export function rankCharacters(characters, movesById, options = {}) {
         character,
         mainType: build.mainType,
         secondaryType: build.secondaryType,
+        diceCount: build.dice.length,
+        dice: build.dice,
         metric,
         top,
         moveCount: scored.length,
