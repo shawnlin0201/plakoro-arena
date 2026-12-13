@@ -5,7 +5,7 @@ import { typeBgColor } from '../../data/constants'
 import { asset, bundled } from '../../data/assetPath'
 import logoIcon from '../../assets/logo.png'
 import { enumerateRolls, charaEffectOdds, jointOdds } from '../../game/energyPayment'
-import { moveExpectedValue } from '../../game/moveExpectedValue'
+import { moveExpectedValue, payingTypeDistribution, countedEnergyTypes } from '../../game/moveExpectedValue'
 import { buildTempoTable, selfDiceValues } from '../../game/tempoValue'
 import { ASSUMED_ENEMY_LAST_DAMAGE } from '../../game/suggestedDice'
 import { FACE_KEYS, faceTypes, isAnyFace } from '../../game/diceParts'
@@ -89,6 +89,9 @@ const rollsPerSet = computed(() =>
 
 const showCounts = ref(false)
 const showBreakdownDetail = ref(false)
+// 「×N 顆某屬性能量」那幾招的詳細機率。預設關：它只對少數幾招有東西可說，而那幾招
+// 的期望效益本來就已經把平均算進去了 —— 這張表是給想知道「平均背後長什麼樣」的人看的。
+const showTypeOdds = ref(false)
 
 // 逐顆加上去的讀數：只有骰 1、骰 1+2、全部。
 //
@@ -434,6 +437,14 @@ const moveRows = computed(() => {
       // 角色骰自己的面數，與能量骰無關 —— 每一組骰、每一階骰數都是同一份，聯合機率在
       // 要印的時候才跟當下那組成功率相乘。
       charaOddsList: mv.chara.map(ce => charaEffectOdds(ce.orientations)),
+      // 關著的時候連算都不算：每一招每一組骰都要再掃一次整個擲法空間，而有東西可說的
+      // 招式是少數。打開才付這個代價。
+      typeOdds: showTypeOdds.value
+        ? countedEnergyTypes(mv).map(type => ({
+          type,
+          perSet: rollsPerSet.value.map(rolls => payingTypeDistribution(rolls, mv.cost, type))
+        }))
+        : [],
       isEvolveCard: isEvolveCard(mv)
     }
   })
@@ -1064,6 +1075,10 @@ async function exportImage(onlyPicked = false) {
             <input type="checkbox" v-model="showDiceRamp" style="width:0.75rem; height:0.75rem; margin:0;">
             {{ t('diceBuilder.moveOdds.showDiceRamp') }}
           </label>
+          <label style="display:flex; align-items:center; gap:0.25rem; font-size:0.625rem; font-weight:800; color:var(--sub); cursor:pointer;">
+            <input type="checkbox" v-model="showTypeOdds" style="width:0.75rem; height:0.75rem; margin:0;">
+            {{ t('diceBuilder.moveOdds.showTypeOdds') }}
+          </label>
         </div>
 
         <!-- what the expected value is allowed to assume; folded away because the defaults are
@@ -1271,6 +1286,39 @@ async function exportImage(onlyPicked = false) {
                 :key="key"
                 style="font-size:0.5rem; font-weight:700; color:var(--sub); line-height:1.4;"
               >＊{{ t(`diceBuilder.moveOdds.${key}`) }}</div>
+            </div>
+
+            <!-- 「×N 顆某屬性」那幾招：那個 N 的分佈。
+                 條件是「付得出這招的擲法」，不是全部擲法 —— 付不出來的那幾擲根本走不到
+                 數能量這一步，算進去等於回答了一個沒有人問的問題。期望效益用的也是這個
+                 條件平均，所以表尾那個平均跟上面的讀數是同一個數字，不是另外估的。
+                 擺在卡片下面而不是上面：行數因招式而異，放上面會讓並排的兩張卡錯開。 -->
+            <div v-if="row.typeOdds.length" class="odds-typeodds">
+              <div v-for="entry in row.typeOdds" :key="entry.type" class="odds-to-block">
+                <div class="odds-to-head">
+                  <img :src="asset(`image/ICON/${entry.type}.png`)" class="odds-to-icon" :alt="entry.type">
+                  <span>{{ t('diceBuilder.moveOdds.typeOddsTitle', { type: t(`typeShort.${entry.type}`) }) }}</span>
+                </div>
+                <div v-for="(dist, si) in entry.perSet" :key="si" class="odds-to-row">
+                  <span v-if="hasCompare" class="odds-to-set">{{ setLabels[si] }}</span>
+                  <!-- 付不出來就沒有「這招打出去時有幾顆」可言，整列是空的。 -->
+                  <span v-if="dist.total === 0" class="odds-to-nil">{{ NOT_SCORED }}</span>
+                  <template v-else>
+                    <span
+                      v-for="(n, i) in dist.counts.map((c, idx) => idx).filter(idx => dist.counts[idx] > 0)"
+                      :key="n"
+                      class="odds-to-cell"
+                    >
+                      <span class="odds-to-n">{{ t('diceBuilder.moveOdds.typeOddsUnit', { n }) }}</span>
+                      <span class="odds-to-p">{{ oddsText(dist.counts[n], dist.total) }}</span>
+                    </span>
+                    <span class="odds-to-cell mean">
+                      <span class="odds-to-n">{{ t('diceBuilder.moveOdds.typeOddsMean') }}</span>
+                      <span class="odds-to-p">{{ dist.mean.toFixed(2) }}</span>
+                    </span>
+                  </template>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1748,6 +1796,34 @@ async function exportImage(onlyPicked = false) {
   box-sizing: border-box; padding: calc(var(--px) * 5);
   background: #fff; border-radius: calc(var(--px) * 4);
 }
+
+/* 「×N 顆某屬性」的數量分佈。長得像一排讀數而不是一張表格：它是註腳，不是這張卡
+   的主要內容，排成表格會跟上面的成功率／期望效益搶同一個閱讀層級。 */
+.odds-typeodds {
+  display: flex; flex-direction: column; gap: 0.25rem;
+  padding: 0.25rem 0.125rem 0;
+}
+.odds-to-block { display: flex; flex-direction: column; gap: 0.125rem; }
+.odds-to-head {
+  display: flex; align-items: center; gap: 0.25rem;
+  font-size: 0.5rem; font-weight: 800; color: var(--sub);
+}
+.odds-to-icon { width: 0.6875rem; height: 0.6875rem; display: block; flex: none; }
+.odds-to-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; }
+.odds-to-set { font-size: 0.5rem; font-weight: 800; color: var(--sub); flex: none; }
+.odds-to-nil { font-size: 0.5625rem; font-weight: 800; color: var(--line); }
+.odds-to-cell {
+  display: flex; align-items: baseline; gap: 0.1875rem;
+  padding: 0.0625rem 0.25rem; border-radius: 0.25rem;
+  background: var(--bg); border: 0.0625rem solid var(--line);
+  white-space: nowrap;
+}
+.odds-to-n { font-size: 0.5rem; font-weight: 800; color: var(--sub); }
+.odds-to-p { font-size: 0.625rem; font-weight: 900; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* 平均就是期望效益裡用的那個數，所以它跟其他格子不同色 —— 其他格是分佈，它是結論。 */
+.odds-to-cell.mean { background: var(--ink); border-color: var(--ink); }
+.odds-to-cell.mean .odds-to-n { color: rgba(255, 255, 255, .62); }
+.odds-to-cell.mean .odds-to-p { color: #AEFF3E; }
 
 .odds-card :deep(.move-card) { min-height: 7.25rem; }
 .odds-card :deep(.mc-top) { padding: 0.25rem 0.375rem 0.1875rem; }

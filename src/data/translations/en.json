@@ -447,7 +447,7 @@
     },
     "EBW01-057": {
       "name": "Venom Slip",
-      "chara_effect1": "Roll the opponent's character die; if it shows Upright, Inverted, Left, or Right, adds 20 damage."
+      "chara_effect1": "The opponent also rolls their character die; if it shows Backward, Inverted, Left, or Right, adds 20 damage."
     },
     "EBW01-041": {
       "name": "Boulder Tackle",
@@ -993,7 +993,8 @@
     },
     "ESW02-003": {
       "name": "Heat Tackle",
-      "chara_effect1": "Deal 40 more damage."
+      "chara_effect1": "Deal 40 more damage.",
+      "chara_effect2": "Also deals 20 damage to this Pokémon."
     },
     "ESW02-004": {
       "name": "Fire Breath",
@@ -1005,7 +1006,8 @@
     },
     "ESW02-006": {
       "name": "Flare Tail",
-      "chara_effect1": "Deal 30 more damage."
+      "chara_effect1": "Deal 30 more damage.",
+      "chara_effect2": "This move fails."
     },
     "ESW02-007": {
       "name": "Flame Accel",
@@ -1013,7 +1015,8 @@
     },
     "ESW02-008": {
       "name": "Flame Wing",
-      "chara_effect1": "Deal 40 more damage."
+      "chara_effect1": "Deal 40 more damage.",
+      "chara_effect2": "Also deals 30 damage to this Pokémon."
     },
     "ESW02-009": {
       "name": "Flare Storm",
@@ -1070,7 +1073,8 @@
     },
     "ESW03-011": {
       "name": "Focus Blast",
-      "chara_effect1": "Deal 20 more damage."
+      "chara_effect1": "Deal 20 more damage.",
+      "chara_effect2": "This move fails."
     },
     "ESW01-012": {
       "name": "Evolution Chance!",
