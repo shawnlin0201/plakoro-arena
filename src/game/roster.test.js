@@ -224,10 +224,18 @@ describe.each(CHARA.map(c => [String(c.name).trim(), c]))('%s', (name, chara) =>
       expect(branch, `${w.id}: 找不到失敗那一支`).toBeTruthy()
       expect(branch.damage, `${w.id} ${w.waza_name}: 失敗那一面不該造成傷害`).toBe(0)
 
-      // 命中時的平均傷害不可能超過「印在卡上的傷害 × 沒失敗的面數比例」。
+      // 命中時的平均傷害不可能超過「單次最高傷害 × 沒失敗的面數比例」。
+      //
+      // 上限一度只寫「印在卡上的傷害」，因為當時每一張帶失敗面的卡，其餘的面都沒有
+      // 加傷。カメックス きあいだま（ESW03-011）是第一張兩者兼有的：四面失敗、另外
+      // 兩面 +20，命中平均於是高於卡面傷害的那個比例 —— 引擎是對的，是這條上限漏算
+      // 了加傷。所以把其他面可能加上去的傷害一起算進天花板。
       const live = (CHARA_DIE_FACE_COUNT - faces.length) / CHARA_DIE_FACE_COUNT
+      const bonus = effectSlots(w)
+        .filter(s => s !== failSlot && s.type === 'DAMAGE_EXTRA')
+        .reduce((max, s) => Math.max(max, s.value || 0), 0)
       const onHit = r.pSuccess > 0 ? r.evDamage / r.pSuccess : 0
-      expect(onHit).toBeLessThanOrEqual((w.waza_damage || 0) * live + 1e-9)
+      expect(onHit).toBeLessThanOrEqual(((w.waza_damage || 0) + bonus) * live + 1e-9)
     })
 
     it('is readable in every language', () => {
