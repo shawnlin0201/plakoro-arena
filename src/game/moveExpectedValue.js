@@ -451,19 +451,62 @@ function rerolledWeights(resolved, rerolls, mv, charaDiceInPlay, charaDieFace) {
   return weights
 }
 
-// Mean count of `type` among the rolls that can actually pay `cost` — the conditional the
-// "×N energy of this type" effects need, since the move only resolves when it was paid for.
-function conditionalTypeMean(rolls, cost, type) {
+// How often each count of `type` comes up among the rolls that can actually pay `cost`.
+//
+// Conditional on payability, because that is the only world the effect resolves in: a throw
+// that could not pay never reaches the "×N energy of this type" step, so counting it would
+// answer a question nobody asked. The same conditioning is why the mean below is not simply
+// the type's share of all faces.
+//
+// `counts[n]` is how many payable rolls produced exactly n of that type, so the array doubles
+// as the histogram a caller wants to show and as the source of the mean — which is the point
+// of returning both from one pass. Two separate implementations would be free to drift, and a
+// table whose own average disagrees with the headline is worse than no table.
+export function payingTypeDistribution(rolls, cost, type) {
+  const counts = []
   let matched = 0
   let total = 0
   rolls.forEach(roll => {
-    if (cost.length > 0 && !canPayCost(roll, cost)) return
+    if (cost && cost.length > 0 && !canPayCost(roll, cost)) return
     total += 1
+    let n = 0
     roll.forEach(t => {
-      if (t === type) matched += 1
+      if (t === type) n += 1
     })
+    matched += n
+    counts[n] = (counts[n] || 0) + 1
   })
-  return total > 0 ? matched / total : 0
+  for (let i = 0; i < counts.length; i += 1) if (counts[i] === undefined) counts[i] = 0
+  return { counts, total, mean: total > 0 ? matched / total : 0 }
+}
+
+// Mean count of `type` among the rolls that can actually pay `cost` — the conditional the
+// "×N energy of this type" effects need, since the move only resolves when it was paid for.
+function conditionalTypeMean(rolls, cost, type) {
+  return payingTypeDistribution(rolls, cost, type).mean
+}
+
+// Which energy types a move actually counts, in the order they appear on the card.
+//
+// Lives here rather than in the view because the list has to stay in step with the effects
+// handled in applyEffect: the day a new "×N energy" effect is added, the place that teaches
+// the engine to score it is the place that should also teach the table to show it. A view
+// that re-implemented the regexes would keep rendering the old set and nobody would notice.
+const COUNTS_ENERGY = /^(?:DAMAGE_EXTRA_ENE|HEAL_SELF_ENE|MOD_REDUCE_TAKEN_ENE)_(.+)$/
+export function countedEnergyTypes(mv) {
+  if (!mv) return []
+  const out = []
+  const add = type => { if (type && !out.includes(type)) out.push(type) }
+  // The bare form counts the move's own type; every other form names the type in the effect.
+  const scan = effectType => {
+    if (!effectType) return
+    if (effectType === 'DAMAGE_EXTRA_ENE') { add(mv.type); return }
+    const named = COUNTS_ENERGY.exec(effectType)
+    if (named) add(named[1])
+  }
+  scan(mv.effectType)
+  ;(mv.chara || []).forEach(ce => scan(ce.type))
+  return out
 }
 
 // Mean size of the largest single-type pile from one throw of the given dice — what
