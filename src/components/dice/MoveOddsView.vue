@@ -5,7 +5,7 @@ import { typeBgColor } from '../../data/constants'
 import { asset, bundled } from '../../data/assetPath'
 import logoIcon from '../../assets/logo.png'
 import { enumerateRolls, charaEffectOdds, jointOdds } from '../../game/energyPayment'
-import { moveExpectedValue, payingTypeDistribution, countedEnergyTypes } from '../../game/moveExpectedValue'
+import { moveExpectedValue, payingTypeDistribution, typeCountRows, countedEnergyTypes } from '../../game/moveExpectedValue'
 import { buildTempoTable, selfDiceValues } from '../../game/tempoValue'
 import { ASSUMED_ENEMY_LAST_DAMAGE } from '../../game/suggestedDice'
 import { FACE_KEYS, faceTypes, isAnyFace } from '../../game/diceParts'
@@ -92,6 +92,61 @@ const showBreakdownDetail = ref(false)
 // 「×N 顆某屬性能量」那幾招的詳細機率。預設關：它只對少數幾招有東西可說，而那幾招
 // 的期望效益本來就已經把平均算進去了 —— 這張表是給想知道「平均背後長什麼樣」的人看的。
 const showTypeOdds = ref(false)
+
+// 把表格放上剪貼簿。
+//
+// 直接框選再複製貼到 Google Docs 會變成一長串文字：瀏覽器複製的 text/html 是「被選到
+// 的那一段」，框選很難剛好停在 <table> 的邊界上，收到一半的表格 Docs 就只當文字收。
+// 這裡自己寫兩種格式 —— text/html 給 Docs／Word（它們認表格結構，會還原成儲存格），
+// text/plain 寫成 tab 分隔給試算表跟純文字編輯器。複製的是畫面上已經算好的字，所以
+// 「顯示次數」打開時複製到的就是 44/216（20.4%），跟眼前看到的一致。
+const copiedTable = ref('')
+let copiedTimer = null
+async function copyTypeOddsTable(ev, key) {
+  const table = ev.currentTarget.closest('.odds-to-block').querySelector('table')
+  if (!table) return
+  const tsv = [...table.querySelectorAll('tr')]
+    .map(tr => [...tr.children].map(c => c.textContent.trim()).join('\t'))
+    .join('\n')
+
+  // 選起整張 <table> 再交給瀏覽器複製。選取範圍正好是表格本身，所以它附的 text/html
+  // 是完整的一張表 —— Google Docs、Word 看到的是儲存格，不是一串字。
+  const copyBySelection = () => {
+    const sel = window.getSelection()
+    if (!sel) return false
+    const saved = [...Array(sel.rangeCount).keys()].map(i => sel.getRangeAt(i))
+    const range = document.createRange()
+    range.selectNode(table)
+    sel.removeAllRanges()
+    sel.addRange(range)
+    let ok = false
+    try { ok = document.execCommand('copy') } catch { ok = false }
+    sel.removeAllRanges()
+    saved.forEach(r => sel.addRange(r))
+    return ok
+  }
+
+  let ok = false
+  // 先試 async clipboard：它能同時寫 text/html 與 tab 分隔的純文字，貼到試算表會自己
+  // 分欄。但它在沒有焦點的分頁、非 https 的頁面上會直接丟例外，所以留著上面那條退路。
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new window.ClipboardItem({
+        'text/html': new Blob([table.outerHTML], { type: 'text/html' }),
+        'text/plain': new Blob([tsv], { type: 'text/plain' })
+      })])
+      ok = true
+    }
+  } catch {
+    ok = false
+  }
+  if (!ok) ok = copyBySelection()
+  if (!ok) return
+
+  copiedTable.value = key
+  if (copiedTimer) clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => { copiedTable.value = '' }, 1600)
+}
 
 // 逐顆加上去的讀數：只有骰 1、骰 1+2、全部。
 //
@@ -442,7 +497,10 @@ const moveRows = computed(() => {
       typeOdds: showTypeOdds.value
         ? countedEnergyTypes(mv).map(type => ({
           type,
-          perSet: rollsPerSet.value.map(rolls => payingTypeDistribution(rolls, mv.cost, type))
+          perSet: rollsPerSet.value.map(rolls => {
+            const dist = payingTypeDistribution(rolls, mv.cost, type)
+            return { ...dist, rows: typeCountRows(dist) }
+          })
         }))
         : [],
       isEvolveCard: isEvolveCard(mv)
@@ -695,6 +753,15 @@ function measureFit() {
   fitHeight.value = el.offsetHeight * f
 }
 watch(sharePreview, async open => { if (open) { await nextTick(); measureFit() } })
+
+// 點到圖以外的地方就關掉。不用 .self：縮放用的 .osh-fit 版面寬度仍是原寸（transform
+// 不改 layout box），縮小後圖兩側那片空白其實還是 .osh-fit，.self 會漏掉那一塊。
+// 改成問「這一點是不是落在圖裡面」，不管中間隔了幾層都對。
+function onStageClick(e) {
+  if (!sharePreview.value || capturing.value) return
+  if (e.target.closest && e.target.closest('.osh')) return
+  sharePreview.value = false
+}
 // 換角色、換招、改骰組、換語言都會改變字數，所以每次重排都重新收斂一次。
 watch([shareRows, () => props.sets, locale], async () => {
   await nextTick()
@@ -784,7 +851,8 @@ async function exportImage(onlyPicked = false) {
            為什麼不是截圖時才建：html2canvas 畫的是複本的版面，在 onclone 裡才插進去的
            <img> 來不及載入就會被畫成空白。先放在真正的頁面上，圖早就在快取裡了。
            也不能用 display:none —— 那樣量不到尺寸，拍出來是空的。 -->
-      <div v-if="shareRows.length > 0" class="osh-stage" :class="{ open: sharePreview, capturing }">
+      <div v-if="shareRows.length > 0" class="osh-stage" :class="{ open: sharePreview, capturing }"
+           @click="onStageClick">
         <!-- 關閉鍵在 .osh 外面，所以不會被拍進圖裡。 -->
         <button v-if="sharePreview && !capturing" type="button" class="osh-close" @click="sharePreview = false">
           {{ t('common.close') }}
@@ -1298,25 +1366,51 @@ async function exportImage(onlyPicked = false) {
                 <div class="odds-to-head">
                   <img :src="asset(`image/ICON/${entry.type}.png`)" class="odds-to-icon" :alt="entry.type">
                   <span>{{ t('diceBuilder.moveOdds.typeOddsTitle', { type: t(`typeShort.${entry.type}`) }) }}</span>
+                  <button
+                    v-if="entry.perSet.some(d => d.total > 0)"
+                    type="button"
+                    class="odds-to-copy"
+                    @click="copyTypeOddsTable($event, `${row.mv.id}-${entry.type}`)"
+                  >
+                    {{ copiedTable === `${row.mv.id}-${entry.type}`
+                      ? t('diceBuilder.moveOdds.typeOddsCopied')
+                      : t('diceBuilder.moveOdds.typeOddsCopy') }}
+                  </button>
                 </div>
                 <div v-for="(dist, si) in entry.perSet" :key="si" class="odds-to-row">
                   <span v-if="hasCompare" class="odds-to-set">{{ setLabels[si] }}</span>
                   <!-- 付不出來就沒有「這招打出去時有幾顆」可言，整列是空的。 -->
                   <span v-if="dist.total === 0" class="odds-to-nil">{{ NOT_SCORED }}</span>
-                  <template v-else>
-                    <span
-                      v-for="(n, i) in dist.counts.map((c, idx) => idx).filter(idx => dist.counts[idx] > 0)"
-                      :key="n"
-                      class="odds-to-cell"
-                    >
-                      <span class="odds-to-n">{{ t('diceBuilder.moveOdds.typeOddsUnit', { n }) }}</span>
-                      <span class="odds-to-p">{{ oddsText(dist.counts[n], dist.total) }}</span>
-                    </span>
-                    <span class="odds-to-cell mean">
-                      <span class="odds-to-n">{{ t('diceBuilder.moveOdds.typeOddsMean') }}</span>
-                      <span class="odds-to-p">{{ dist.mean.toFixed(2) }}</span>
-                    </span>
-                  </template>
+                  <!-- 兩組分母擺在同一張表裡：左半邊的分母是全部擲法（所以已經含了
+                       付不出這招的那幾擲），右半邊的分母只有付得出來的那些、自己加起來
+                       是 100%。同一列的「實際打出」永遠等於「分佈」乘上出招成功率，
+                       拆成兩張表反而要玩家自己乘。 -->
+                  <table v-else class="odds-to-table">
+                    <thead>
+                      <tr>
+                        <th>{{ t('diceBuilder.moveOdds.typeOddsColN') }}</th>
+                        <th>{{ t('diceBuilder.moveOdds.typeOddsColActualCum') }}</th>
+                        <th>{{ t('diceBuilder.moveOdds.typeOddsColActual') }}</th>
+                        <th>{{ t('diceBuilder.moveOdds.typeOddsColDistCum') }}</th>
+                        <th>{{ t('diceBuilder.moveOdds.typeOddsColDist') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="r in dist.rows" :key="r.n">
+                        <th class="odds-to-rowh">{{ t('diceBuilder.moveOdds.typeOddsUnit', { n: r.n }) }}</th>
+                        <td>{{ oddsText(r.atLeast, dist.rollsTotal) }}</td>
+                        <td>{{ oddsText(r.count, dist.rollsTotal) }}</td>
+                        <td>{{ oddsText(r.atLeast, dist.total) }}</td>
+                        <td>{{ oddsText(r.count, dist.total) }}</td>
+                      </tr>
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <th class="odds-to-rowh">{{ t('diceBuilder.moveOdds.typeOddsMean') }}</th>
+                        <td colspan="4">{{ dist.mean.toFixed(2) }}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
                 </div>
               </div>
             </div>
@@ -1408,7 +1502,9 @@ async function exportImage(onlyPicked = false) {
 .osh-stage.open {
   position: fixed; inset: 0; left: 0; z-index: 60;
   display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
-  padding: 0.75rem 0 1.5rem;
+  /* 下緣要留出關閉鍵的位置 —— 它是 fixed 的，不佔位，不墊的話會蓋住圖的最後一段。
+     env(safe-area-inset-bottom) 是 iPhone 底部那條 home indicator。 */
+  padding: 0.75rem 0 calc(4rem + env(safe-area-inset-bottom, 0px));
   background: rgba(0, 0, 0, .5);
   /* 分享圖比手機螢幕高，預覽要捲得動。-webkit-overflow-scrolling 是 iOS 的慣性捲動。 */
   overflow: auto; -webkit-overflow-scrolling: touch;
@@ -1420,9 +1516,14 @@ async function exportImage(onlyPicked = false) {
   box-shadow: 0 1rem 3rem rgba(0, 0, 0, .35);
 }
 .osh-fit { flex: none; }
+/* 固定在螢幕下方，不跟著預覽捲動 —— 圖比螢幕高，捲到一半還是按得到。
+   .osh-stage.open 是 position: fixed，但 fixed 的定位基準是視窗本身，所以這裡
+   量的是螢幕底部，不是那個捲動容器的底部。 */
 .osh-close {
-  position: sticky; top: 0; z-index: 1; align-self: center;
-  padding: 0.3125rem 1rem; border: 0; border-radius: 1rem; cursor: pointer;
+  position: fixed; z-index: 2;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.5rem 1.5rem; border: 0; border-radius: 1.25rem; cursor: pointer;
   background: var(--card); color: var(--ink);
   font-size: 0.75rem; font-weight: 900; font-family: inherit;
   box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, .3);
@@ -1809,21 +1910,55 @@ async function exportImage(onlyPicked = false) {
   font-size: 0.5rem; font-weight: 800; color: var(--sub);
 }
 .odds-to-icon { width: 0.6875rem; height: 0.6875rem; display: block; flex: none; }
-.odds-to-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; }
+.odds-to-copy {
+  margin-left: auto; flex: none;
+  padding: 0.0625rem 0.375rem;
+  border: 0.0625rem solid var(--line); border-radius: 0.625rem;
+  background: var(--card); color: var(--sub);
+  font-size: 0.5rem; font-weight: 800; font-family: inherit; cursor: pointer;
+}
+.odds-to-copy:hover { color: var(--ink); border-color: var(--ink); }
+/* 手機上這張表擠在半欄裡，四欄百分比排不下。寧可讓它橫著捲，也不要讓 100.0% 斷成
+   兩行 —— 一欄數字一旦開始換行，上下兩列就對不齊，掃不動。 */
+.odds-to-row { display: flex; flex-direction: column; gap: 0.125rem; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .odds-to-set { font-size: 0.5rem; font-weight: 800; color: var(--sub); flex: none; }
 .odds-to-nil { font-size: 0.5625rem; font-weight: 800; color: var(--line); }
-.odds-to-cell {
-  display: flex; align-items: baseline; gap: 0.1875rem;
-  padding: 0.0625rem 0.25rem; border-radius: 0.25rem;
-  background: var(--bg); border: 0.0625rem solid var(--line);
-  white-space: nowrap;
+/* min-width: max-content —— 欄寬由數字決定，不夠寬就讓外層捲，而不是把數字折斷。
+   標題仍然可以換行（它的 min-content 只有一個字寬），所以撐開表格的永遠是數字。 */
+.odds-to-table {
+  width: 100%; min-width: max-content;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
-.odds-to-n { font-size: 0.5rem; font-weight: 800; color: var(--sub); }
-.odds-to-p { font-size: 0.625rem; font-weight: 900; color: var(--ink); font-variant-numeric: tabular-nums; }
-/* 平均就是期望效益裡用的那個數，所以它跟其他格子不同色 —— 其他格是分佈，它是結論。 */
-.odds-to-cell.mean { background: var(--ink); border-color: var(--ink); }
-.odds-to-cell.mean .odds-to-n { color: rgba(255, 255, 255, .62); }
-.odds-to-cell.mean .odds-to-p { color: #AEFF3E; }
+.odds-to-table th,
+.odds-to-table td {
+  border: 0.0625rem solid var(--line);
+  padding: 0.125rem 0.1875rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.odds-to-table thead th {
+  font-size: 0.4375rem; font-weight: 800; line-height: 1.25;
+  color: var(--sub); background: rgba(0, 0, 0, .03);
+}
+.odds-to-table tbody td { font-size: 0.5625rem; font-weight: 900; color: var(--ink); white-space: nowrap; }
+/* 顆數那一欄靠左，跟右邊四欄數字分開 —— 它是列的名字，不是另一個讀數。
+   橫著捲的時候黏在左邊不動，不然捲到「分佈機率」那兩欄就不知道自己在看第幾顆。 */
+.odds-to-rowh {
+  position: sticky; left: 0; z-index: 1;
+  width: 2.125rem;
+  /* 黏住的那一格必須是不透明的，不然捲過去的數字會透出來疊在上面。這兩個顏色就是
+     表格底下那片 --bg，以及 --bg 疊上表頭那層 3% 黑之後的結果 —— 寫死是因為
+     sticky 的格子沒辦法「借用」背後的顏色。 */
+  background: var(--bg);
+  font-size: 0.5rem; font-weight: 800; color: var(--sub);
+  text-align: left; white-space: nowrap;
+}
+.odds-to-table thead th:first-child { position: sticky; left: 0; z-index: 1; background: #f3f3ef; }
+.odds-to-table tfoot th,
+.odds-to-table tfoot td { background: var(--ink); border-color: var(--ink); }
+.odds-to-table tfoot th { color: rgba(255, 255, 255, .62); }
+.odds-to-table tfoot td { font-size: 0.5625rem; font-weight: 900; color: #AEFF3E; text-align: left; }
 
 .odds-card :deep(.move-card) { min-height: 7.25rem; }
 .odds-card :deep(.mc-top) { padding: 0.25rem 0.375rem 0.1875rem; }

@@ -477,7 +477,34 @@ export function payingTypeDistribution(rolls, cost, type) {
     counts[n] = (counts[n] || 0) + 1
   })
   for (let i = 0; i < counts.length; i += 1) if (counts[i] === undefined) counts[i] = 0
-  return { counts, total, mean: total > 0 ? matched / total : 0 }
+  // rollsTotal is every roll, payable or not. Keeping it here is what lets a caller tell the
+  // two readings apart: counts[n] / total is "how often it came up N, given the move went
+  // off", counts[n] / rollsTotal is "how often it came up N at all" — the second already has
+  // the cost's own failure rate baked in, so it is the one a player actually experiences.
+  return { counts, total, rollsTotal: rolls.length, mean: total > 0 ? matched / total : 0 }
+}
+
+// The distribution as table rows, each carrying the two counts a reading needs: the bucket
+// itself and the running total from the top down.
+//
+// Counting from the top (N or more) rather than the bottom: every effect that counts energy
+// pays out per energy, so "how often do I get at least two" is the question being asked.
+// It also makes the N = 0 row a free check — its cumulative is every payable roll, which is
+// the move's own success rate printed higher up the card.
+export function typeCountRows(dist) {
+  if (!dist || dist.total === 0) return []
+  const rows = []
+  let atLeast = 0
+  for (let n = dist.counts.length - 1; n >= 0; n -= 1) {
+    atLeast += dist.counts[n]
+    rows.unshift({ n, count: dist.counts[n], atLeast })
+  }
+  // 前面那幾個永遠是 0 的顆數不印：費用要五顆火的招式，「0～4 顆」是付不出來的那些
+  // 擲法，不會出現在這張表的任何一個分母裡。砍掉它們不會動到任何讀數 —— 第一列的
+  // 累積仍然是全部付得出來的擲法，因為被砍掉的那幾列本來就都是 0。
+  // 中間的 0 留著：雙晶片一次給兩顆，顆數是會跳號的，那個洞本身就是讀數。
+  while (rows.length > 1 && rows[0].count === 0) rows.shift()
+  return rows
 }
 
 // Mean count of `type` among the rolls that can actually pay `cost` — the conditional the
