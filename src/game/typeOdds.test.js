@@ -4,7 +4,7 @@
 // 全部擲法的分佈、期望值用的卻是付得出這招的條件分佈，兩邊各自正確，合起來自相矛盾，
 // 而且沒有人看得出來（兩個數字都很合理）。所以這裡驗的主要是一致性，不是數值本身。
 import { describe, it, expect } from 'vitest'
-import { payingTypeDistribution, countedEnergyTypes, moveExpectedValue } from './moveExpectedValue'
+import { payingTypeDistribution, typeCountRows, countedEnergyTypes, moveExpectedValue } from './moveExpectedValue'
 import { enumerateRolls } from './energyPayment'
 import cards from '../data/cards.json'
 
@@ -113,5 +113,64 @@ describe('表上的平均就是期望值用的那個數', () => {
 
     expect(d.total).toBe(r.odds.payable)
     expect(r.ev).toBeCloseTo(expectedEv, 6)
+  })
+})
+
+// 表格的五欄只靠兩個計數撐起來：這一格的擲法數，跟「這顆數以上」的累積。分母換一個，
+// 同一組數字就從「打出去時的分佈」變成「實際會遇到的機率」。這裡驗的是那兩個計數本身
+// 以及兩種分母之間的關係 —— 畫面上任何一欄算錯，都會違反下面其中一條。
+describe('表格的累積與實際打出', () => {
+  const rolls = enumerateRolls([FIRE(), FIRE()])
+  const cost = ['ほのお', 'ほのお', 'ほのお']
+  const d = payingTypeDistribution(rolls, cost, 'ほのお')
+  const rows = typeCountRows(d)
+
+  it('由少到多一列一個顆數，但不印前面那幾個永遠是 0 的', () => {
+    const first = d.counts.findIndex(c => c > 0)
+    expect(rows.map(r => r.n)).toEqual(d.counts.map((c, i) => i).slice(first))
+    expect(rows[0].count).toBeGreaterThan(0)
+  })
+
+  it('中間的 0 要留著 —— 雙晶片會讓顆數跳號，那個洞是讀數不是雜訊', () => {
+    const holed = { counts: [2, 0, 3], total: 5, rollsTotal: 10, mean: 1.2 }
+    expect(typeCountRows(holed).map(r => r.n)).toEqual([0, 1, 2])
+    expect(typeCountRows(holed)[1].count).toBe(0)
+    expect(typeCountRows(holed)[1].atLeast).toBe(3)
+  })
+
+  it('累積是「這顆數以上」，所以從上往下遞減', () => {
+    rows.forEach((r, i) => {
+      if (i > 0) expect(r.atLeast).toBeLessThanOrEqual(rows[i - 1].atLeast)
+      const byHand = d.counts.slice(r.n).reduce((a, b) => a + b, 0)
+      expect(r.atLeast).toBe(byHand)
+    })
+  })
+
+  it('第一列的累積就是付得出這招的擲法數 —— 也就是卡片上那個出招成功率', () => {
+    expect(rows[0].atLeast).toBe(d.total)
+    expect(rows[0].atLeast / d.rollsTotal).toBeCloseTo(d.total / rolls.length, 12)
+  })
+
+  it('分佈那兩欄自己加起來是 100%', () => {
+    expect(rows.reduce((a, r) => a + r.count, 0)).toBe(d.total)
+  })
+
+  it('實際打出 = 分佈 × 出招成功率', () => {
+    const pPayable = d.total / d.rollsTotal
+    rows.forEach(r => {
+      expect(r.count / d.rollsTotal).toBeCloseTo((r.count / d.total) * pPayable, 12)
+      expect(r.atLeast / d.rollsTotal).toBeCloseTo((r.atLeast / d.total) * pPayable, 12)
+    })
+  })
+
+  it('付不出來的招式沒有列可印，不會變成「0 顆 100%」', () => {
+    const impossible = payingTypeDistribution(rolls, ['みず', 'みず', 'みず', 'みず'], 'ほのお')
+    expect(impossible.total).toBe(0)
+    expect(typeCountRows(impossible)).toEqual([])
+  })
+
+  it('rollsTotal 是全部擲法，不是付得出來的那些', () => {
+    expect(d.rollsTotal).toBe(rolls.length)
+    expect(d.total).toBeLessThan(d.rollsTotal)
   })
 })
