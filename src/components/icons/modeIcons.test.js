@@ -5,9 +5,12 @@ import { MODE_ICON_PATHS } from './modeIconPaths'
 // MODES 在 ModeSelect.vue 的 <script setup> 裡，匯不出來，所以用讀原始碼的方式取 key。
 // 比把清單複製一份到測試裡好：複製的那份不會跟著改，而這個測試的全部價值就在於它會。
 const SRC = readFileSync(new URL('../ModeSelect.vue', import.meta.url), 'utf8')
-const MODE_KEYS = [...SRC.matchAll(/\{\s*key:\s*'([a-zA-Z]+)'/g)].map(m => m[1])
+// key 裡可以有數字（battle3d），所以字元類別不能只收字母 —— 漏掉的 key 不會讓這個
+// 測試變紅，它會安靜地從「每一張卡都有圖」的檢查裡消失，然後在「沒有多餘的圖」那條
+// 以相反的面貌冒出來（圖沒人用）。
+const MODE_KEYS = [...SRC.matchAll(/\{\s*key:\s*'([a-zA-Z0-9]+)'/g)].map(m => m[1])
 const GROUPS_BLOCK = SRC.match(/^const GROUPS = \[(.*)\]$/m)?.[1] ?? ''
-const GROUP_KEYS = [...GROUPS_BLOCK.matchAll(/key:\s*'([a-zA-Z]+)'/g)].map(m => m[1])
+const GROUP_KEYS = [...GROUPS_BLOCK.matchAll(/key:\s*'([a-zA-Z0-9]+)'/g)].map(m => m[1])
 
 describe('首頁卡片的圖示', () => {
   it('抓得到 MODES 跟 GROUPS 的 key', () => {

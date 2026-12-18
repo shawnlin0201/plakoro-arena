@@ -184,7 +184,8 @@
     "hpCounter": "血量計算器",
     "shareTool": "分享工具",
     "shareCopied": "已複製",
-    "shareFailed": "複製失敗"
+    "shareFailed": "複製失敗",
+    "battle3d": "3D 戰鬥桌（原型）"
   },
   "admin": {
     "switchTitle": "帳號管理",
@@ -1333,5 +1334,17 @@
     "down": "失去戰鬥能力",
     "single": "單",
     "dual": "雙"
+  },
+  "battle3d": {
+    "mock": "版面原型 · 假資料",
+    "reset": "重置",
+    "slotMine": "放招式",
+    "slotFoe": "對手",
+    "step1": "拖招式",
+    "step2": "放上出招槽",
+    "step3": "按住骰子搖一搖，放開擲出",
+    "success": "出招成功（無加成）",
+    "fail": "出招失敗",
+    "shortage": "能量不夠，付不出這一招的費用"
   }
 }

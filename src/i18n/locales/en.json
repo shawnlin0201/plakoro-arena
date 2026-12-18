@@ -184,7 +184,8 @@
     "hpCounter": "HP Counter",
     "shareTool": "Share",
     "shareCopied": "Copied",
-    "shareFailed": "Couldn't copy"
+    "shareFailed": "Couldn't copy",
+    "battle3d": "3D Battle Table (prototype)"
   },
   "admin": {
     "switchTitle": "Account Admin",
@@ -1334,5 +1335,17 @@
     "down": "KNOCKED OUT",
     "single": "1P",
     "dual": "2P"
+  },
+  "battle3d": {
+    "mock": "Layout prototype · mock data",
+    "reset": "Reset",
+    "slotMine": "Play a move",
+    "slotFoe": "Opponent",
+    "step1": "Drag a move",
+    "step2": "Drop it on the slot",
+    "step3": "Hold the dice, shake, release",
+    "success": "Move succeeds (no bonus)",
+    "fail": "Move fails",
+    "shortage": "Not enough energy to pay this move's cost"
   }
 }

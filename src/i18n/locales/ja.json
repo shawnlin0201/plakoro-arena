@@ -184,7 +184,8 @@
     "hpCounter": "HPカウンター",
     "shareTool": "シェア",
     "shareCopied": "コピーしました",
-    "shareFailed": "コピー失敗"
+    "shareFailed": "コピー失敗",
+    "battle3d": "3Dバトル卓（プロトタイプ）"
   },
   "admin": {
     "switchTitle": "アカウント管理",
@@ -1334,5 +1335,17 @@
     "down": "ひんし",
     "single": "単",
     "dual": "双"
+  },
+  "battle3d": {
+    "mock": "レイアウト試作 · ダミーデータ",
+    "reset": "リセット",
+    "slotMine": "ワザを置く",
+    "slotFoe": "相手",
+    "step1": "ワザをドラッグ",
+    "step2": "枠に置く",
+    "step3": "コロを長押しして振り、離して投げる",
+    "success": "ワザ成功（追加なし）",
+    "fail": "ワザ失敗",
+    "shortage": "エネルギーが足りず、このワザは出せない"
   }
 }

@@ -50,6 +50,7 @@ import ModeSelect from './components/ModeSelect.vue'
 import SoloApp from './components/solo/SoloApp.vue'
 import HpCounterApp from './components/hp/HpCounterApp.vue'
 import DiceBuilderApp from './components/dice/DiceBuilderApp.vue'
+import Battle3DPreviewApp from './components/battle3d/Battle3DPreviewApp.vue'
 import StoreInfoApp from './components/StoreInfoApp.vue'
 import ThemeCardApp from './components/ThemeCardApp.vue'
 import ProductInfoApp from './components/ProductInfoApp.vue'
@@ -265,6 +266,8 @@ onBeforeUnmount(uninstallButtonSfx)
       </template>
 
       <DiceBuilderApp v-else-if="mode === 'diceBuilder'" :open-odds="modeRequest" @back="leaveMode()" />
+
+      <Battle3DPreviewApp v-else-if="mode === 'battle3d'" @back="leaveMode()" />
 
       <HpCounterApp v-else-if="mode === 'hpCounter'" @back="leaveMode()" />
 
