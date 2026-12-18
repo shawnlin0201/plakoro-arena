@@ -153,6 +153,55 @@ const MAT_OFFSET = {
 const HALF_D = COURT.d / 2        // 自己那半的深度。球場是寬扁的，所以這個數字不大。
 const PROPS = propLayout(COURT)
 
+// 墊子圖上的某一點，換成世界座標。建築物的位置是照著圖上那棟畫的位置寫的，所以寫成
+// 圖的比例而不是世界座標 —— 球場尺寸一改，整圈房子會自己跟著走。
+function onMat(fx, fy) {
+  return [MAT_OFFSET.x + (fx - 0.5) * MAT.w, MAT_OFFSET.z + (fy - 0.5) * MAT.d]
+}
+
+// 把墊子上印著的房子，用同一棟的去背圖立在原位。地面圖暫時不換，所以平躺的那一份還在
+// 底下 —— 等場地換成只有球場線的那張（temp/scene/Taipei Plaza Court Markings.png）才會消失。
+//
+// box 是圖裡真正有畫東西的範圍（量 alpha 量出來的比例）。四周的透明邊不裁掉的話，房子
+// 會浮在半空中、而且寬高比是連空白一起算的，會被拉扁。
+//
+// yaw 是正面轉向球場的角度。沒有轉到底（90°）—— 鏡頭是從正前方俯視，轉滿會變成一條線。
+// 左邊的往右轉（正值），右邊的往左轉（負值）。
+const BUILDING_ART = {
+  store: {
+    url: '/temp/scene/Colorful 24H Convenience Storefront.png',
+    img: { w: 1327, h: 1186 }, box: { x0: 0.047, y0: 0.103, x1: 0.876, y1: 0.894 }, h: 2.3
+  },
+  mrt: {
+    url: '/temp/scene/Taipei MRT Exit 5 Isometric Sticker.png',
+    img: { w: 1312, h: 1199 }, box: { x0: 0.205, y0: 0.076, x1: 0.795, y1: 0.930 }, h: 2.1
+  },
+  blueHouse: {
+    url: '/temp/scene/Pixel-Art House with Blue Roof and Flower Planters.png',
+    img: { w: 1774, h: 887 }, box: { x0: 0.190, y0: 0.233, x1: 0.822, y1: 0.917 }, h: 1.9
+  },
+  gardenHouse: {
+    url: '/temp/scene/Pixel-Art House with Rooftop Garden.png',
+    img: { w: 1774, h: 887 }, box: { x0: 0.182, y0: 0.050, x1: 0.803, y1: 0.911 }, h: 2.1
+  }
+}
+
+// 哪一棟立在哪。at 是那棟在墊子圖上的位置：
+// 超商 左緣上段、捷運口 左緣下段、藍屋頂 左上角、頂樓花園 右上角。
+//
+// 左右兩棟比圖上的位置往內挪了一點。鏡頭是對著球場取景的，墊子的左右邊本來就在畫面外
+// （左緣約在 -15%、右緣約在 +111%），照原位立就只看得到一角。往內挪到看得見，但還是在
+// 白線外面的廣場上。要完全照原位，得把鏡頭往後拉，那就會犧牲招式卡的可讀性。
+//
+// 四棟都在遠側或左右外緣。近側那排房子沒有立起來 —— 鏡頭從近側俯視，站在那裡的東西會
+// 整排擋在自己的手牌前面。
+const BUILDINGS = [
+  { ...BUILDING_ART.store, at: onMat(0.115, 0.255), yaw: 34 },
+  { ...BUILDING_ART.mrt, at: onMat(0.115, 0.530), yaw: 34 },
+  { ...BUILDING_ART.blueHouse, at: onMat(0.240, 0.035), yaw: 8 },
+  { ...BUILDING_ART.gardenHouse, at: onMat(0.885, 0.110), yaw: -22 }
+]
+
 // ── 桌面座標 ──────────────────────────────────────────────────────────────
 // 招式卡。要讀得到卡上的字，卡本身就得夠大 —— 四張並排會比球場寬，但手牌本來就擺在
 // 球場外面那圈廣場上，放得下。
@@ -589,7 +638,10 @@ function init() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
   scene = new THREE.Scene()
-  scene.background = new THREE.Color('#20201c')
+  // 墊子以外的那一圈就是這個顏色，所以它等於整個畫面的底色 —— 跟首頁同一個 --bg，
+  // 從首頁點進來不會換一張底。讀 CSS 變數而不是抄一組 hex，改主題時這裡會跟著動。
+  scene.background = new THREE.Color(
+    getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#FAFAF6')
 
   // 要先於場景裡的東西 —— 卡片一邊建一邊往物理世界裡加自己的實體。
   initPhysics()
@@ -702,6 +754,32 @@ function init() {
       body.position.set(x + offset, prop.h / 2, z)
       world.addBody(body)
     })
+  })
+
+  // 立起來的建築物。跟路燈一樣是一張去背圖豎著，差別是位置來自墊子圖、每棟各自轉一個角度。
+  //
+  // 沒有物理實體 —— 它們全在骰子的牆外面（牆貼著墊子邊往內 0.3），骰子碰不到。
+  BUILDINGS.forEach(b => {
+    const tex = new THREE.TextureLoader().load(b.url)
+    tex.colorSpace = THREE.SRGBColorSpace
+    // 只取圖裡有畫東西的那一塊。UV 的 y 是從下往上算，所以 offset 要用 1 - y1。
+    tex.repeat.set(b.box.x1 - b.box.x0, b.box.y1 - b.box.y0)
+    tex.offset.set(b.box.x0, 1 - b.box.y1)
+    disposables.push(tex)
+
+    // 寬高比只看裁過的那一塊，不是整張圖。
+    const w = b.h * ((b.box.x1 - b.box.x0) * b.img.w) / ((b.box.y1 - b.box.y0) * b.img.h)
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, b.h),
+      new THREE.MeshStandardMaterial({
+        map: tex, transparent: true, alphaTest: 0.4, roughness: 0.9, side: THREE.DoubleSide
+      })
+    )
+    const [x, z] = b.at
+    mesh.position.set(x, b.h / 2, z)   // 底邊貼著桌面
+    mesh.rotation.y = THREE.MathUtils.degToRad(b.yaw)
+    mesh.castShadow = true
+    scene.add(mesh)
   })
 
   // 對手的手牌。擺著給人看而已，不能拖 —— 這個原型只做自己這一邊的操作。
@@ -1005,6 +1083,11 @@ const charaChoices = computed(() => (playedMove.value?.chara || []).map(ce => ({
   ok: canPay.value && ce.orientations.includes(rolled.value?.chara)
 })))
 
+// 角色骰停在有效果的那一面，那條效果就一定要生效 —— 骰子已經那樣躺著了，「成功但不加成」
+// 這個結果這一擲根本不存在，所以要把它關掉。真的出招畫面（DiceOverlay.vue 的
+// successOnlyDisabled）也是這樣判，差別只在那邊限線上對戰才開：實體桌上角色骰是人自己讀的。
+const charaForced = computed(() => charaChoices.value.some(c => c.ok))
+
 // 把 #RRGGBB 轉成帶透明度的 rgba。對整個元素下 opacity 會連裡面的字跟圖示一起淡掉，
 // 這裡要淡的只有底色。
 function withAlpha(hex, a) {
@@ -1190,6 +1273,11 @@ const resolving = ref(false)
 
 async function pickResult(kind, ce = null) {
   if (resolving.value) return
+  // 規則擋在這裡而不是只擋在按鈕上：三個選項的可選條件各自寫在 template 裡，漏掉一個
+  // 就等於讓人謊報這一擲的結果。
+  if (kind === 'success' && (!canPay.value || charaForced.value)) return
+  if (kind === 'fail' && canPay.value) return
+  if (kind === 'chara' && !charaChoices.value.some(c => c.ok && c.ce === ce)) return
   const result = { kind, ce }
   picked.value = result
   resolving.value = true
@@ -1412,7 +1500,7 @@ onBeforeUnmount(() => {
 
         <div v-if="!canPay" class="b3d-sheet-note">{{ t('battle3d.shortage') }}</div>
 
-        <button class="b3d-choice" :disabled="!canPay" @click="pickResult('success')">
+        <button class="b3d-choice" :disabled="!canPay || charaForced" @click="pickResult('success')">
           <img :src="asset(`image/ICON/${playedMove.type}.png`)" class="b3d-chip" :alt="playedMove.type">
           <span class="b3d-choice-text">{{ t('battle3d.success') }}</span>
           <span class="b3d-choice-dmg">{{ playedMove.baseDamage }}</span>
@@ -1465,16 +1553,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.b3d { position: absolute; inset: 0; overflow: hidden; background: #20201c; }
+/* canvas 載好之前看到的也是這一張底，所以要跟 scene.background 同色，不然會先閃一下。 */
+.b3d { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
 .b3d-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .b3d-top {
   position: absolute; z-index: 2;
   top: calc(0.375rem + env(safe-area-inset-top, 0px)); left: 0.5rem;
   display: flex; align-items: center; gap: 0.5rem;
 }
+/* 畫面四周是淺色底，所以這兩塊沒有底的字用 --sub，跟其他畫面的次要字同一個灰。 */
 .b3d-tag {
   font-size: 0.5625rem; font-weight: 900; letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, .55);
+  color: var(--sub);
 }
 .b3d-reset {
   position: absolute; z-index: 2;
@@ -1492,10 +1582,10 @@ onBeforeUnmount(() => {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
   display: flex; justify-content: center; gap: 0.75rem;
   padding: 0.5rem 3rem calc(0.5rem + env(safe-area-inset-bottom, 0px)) 0.625rem;
-  background: linear-gradient(to top, rgba(0, 0, 0, .55), transparent);
-  font-size: 0.5625rem; font-weight: 800; color: rgba(255, 255, 255, .45);
+  font-size: 0.5625rem; font-weight: 800; color: var(--sub);
 }
-.b3d-hint .on { color: #AEFF3E; }
+/* 現在在哪一步，靠深淺分而不是換顏色 —— 淺底上那個螢光綠讀不出來。 */
+.b3d-hint .on { color: var(--ink); font-weight: 900; }
 /* 結果貼在畫面上緣中間：骰子停在桌面下半部，讀數擺在那裡才不會蓋到它們。 */
 .b3d-result {
   position: absolute; z-index: 2;
