@@ -22,7 +22,12 @@ import VolumeToggle from './VolumeToggle.vue'
 .global-topbar {
   position: absolute;
   /* 絕對定位不吃 #app 的 safe-area padding（對齊的是 padding box 外緣），所以要自己加。 */
-  top: calc(0.375rem + env(safe-area-inset-top, 0px));
+  /*
+   * --topbar-offset 讓某個模式把這一列往下推。3D 對戰桌在畫面最上緣放了一條對戰
+   * banner，這一列得讓開 —— 由那個模式自己設定（見 Battle3DPreviewApp），因為
+   * banner 多高只有它知道。沒人設就是原本的位置。
+   */
+  top: calc(var(--topbar-offset, 0.375rem) + env(safe-area-inset-top, 0px));
   right: calc(0.375rem + env(safe-area-inset-right, 0px));
   z-index: 300;
   display: flex;

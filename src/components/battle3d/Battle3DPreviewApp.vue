@@ -18,7 +18,7 @@
  * diceRoll 兩個 phase（見 game/turnSteps.js），所以之後要接真的時不用改流程，只要把
  * 這裡的 emit 換成 battle 的 action。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import * as THREE from 'three'
 import * as CANNON from 'cannon-es'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -76,17 +76,33 @@ const mine = charaOf(MY_CHARA)
 const foe = charaOf(FOE_CHARA)
 // 血量是擺的：滿血對滿血看不出血條在做什麼。
 // art 另外存日文名：去背圖的檔名是日文的，但 name 會跟著介面語言變。
-const ME = { name: mine.name, art: mine.imagePath, type: mine.type, hp: 80, hpMax: mine.hp }
-const FOE = { name: foe.name, art: foe.imagePath, type: foe.type, hp: 120, hpMax: foe.hp }
+// reactive：血量同時有兩個讀者 —— 桌面上那條 3D 血條（自己重畫，見 hpBars）跟畫面
+// 上方那條狀態列（Vue 綁的）。不是 reactive 的話，扣血只有 3D 那條會動。
+const ME = reactive({ name: mine.name, art: mine.imagePath, type: mine.type, hp: 80, hpMax: mine.hp })
+const FOE = reactive({ name: foe.name, art: foe.imagePath, type: foe.type, hp: 120, hpMax: foe.hp })
+
+// 備戰的角色。一方最多三隻，上場的那隻是 ME / FOE，其餘留在這裡等換人。
+//
+// `revealed` 分開存，不是用「有沒有圖」判斷：對手還沒派出來之前，你不該知道他備戰的是
+// 誰。自己這邊永遠是掀開的，對手那邊要等上場才翻。少了這一欄，banner 會把對手的底牌
+// 直接畫出來。
+const BENCH_SIZE = 2
+const benchOf = (ids, revealed) => reactive(ids.slice(0, BENCH_SIZE).map(id => {
+  const c = charaOf(id)
+  return { name: c.name, art: c.imagePath, revealed }
+}))
+const MY_BENCH = benchOf(['STC01-001', 'STC04-001'], true)
+const FOE_BENCH = benchOf(['STC05-001', 'STC07-001'], false)
 
 // ── 場地 ──────────────────────────────────────────────────────────────────
 //
-// 墊子就是 temp/ 裡那張夜市球場圖，球場的外框與中線是圖上印好的，不是我另外畫的。
+// 墊子是只有球場白線的那張廣場圖，建築物全部另外立成 3D（見下面 BUILDINGS）。
+// 外框與中線是圖上印好的，不是我另外畫的。
 //
 // ⚠️ 圖放在 temp/（.gitignore 第 32 行），不在專案裡 —— dev server 讀得到，正式版讀
 // 不到。要上線得先決定它放哪、授權怎麼算，不能直接丟進 public/。
-const MAT_URL = '/temp/Taiwanese Night Market Battle Court.png'
-const MAT_IMG = { w: 1448, h: 1086 }   // 橫的 4:3
+const MAT_URL = '/temp/scene/Expanded Taipei City Court Layout (taller).png'
+const MAT_IMG = { w: 1448, h: 1406 }
 
 // 立在桌上的佈景。跟墊子一樣放在 temp/，不在專案裡。
 // img 是圖的長寬比，拿來由高度算出寬度 —— 不手寫寬度，就不會把圖拉扁。
@@ -129,10 +145,14 @@ function propLayout(court) {
   ]
 }
 
-// 球場白框在圖上的位置（佔整張圖的比例）。掃圖量出來的：左右框線中心在 x = 248.5 /
-// 1196.5，上下在 y = 231 / 849.5，中線 539.5 剛好是上下的中點 —— 兩人各一半，分在
-// 短邊的中間。
-const COURT_FRAC = { x0: 0.1716, x1: 0.8263, y0: 0.2127, y1: 0.7823 }
+// 球場白框在圖上的位置（佔整張圖的比例）。掃圖量出來的：左右框線中心在 x = 249 /
+// 1197，上下在 y = 494.5 / 1181.5，中線 838 剛好是上下的中點 —— 兩人各一半，分在短邊
+// 的中間。圖上還有一圈細的外框線（x 214.5/1231.5），那是廣場的邊，不是球場。
+//
+// 圖是在原圖上加高的（見 temp/scene/… (taller).png）：道路與路牌留在最上面，中間插了
+// 一段石磚地。球場的像素尺寸沒動，所以世界座標的球場大小也沒變 —— COURT.d 只跟球場
+// 的像素高度與 MAT.w 有關，跟圖多高無關。多出來的是球場上方的廣場。
+const COURT_FRAC = { x0: 0.1720, x1: 0.8267, y0: 0.3517, y1: 0.8403 }
 
 // 球場要多寬。其餘尺寸都從這個數字推出來 —— 要讓場地大一點小一點，改這一個就好。
 const COURT_W = 8.6
@@ -153,20 +173,10 @@ const MAT_OFFSET = {
 const HALF_D = COURT.d / 2        // 自己那半的深度。球場是寬扁的，所以這個數字不大。
 const PROPS = propLayout(COURT)
 
-// 墊子圖上的某一點，換成世界座標。建築物的位置是照著圖上那棟畫的位置寫的，所以寫成
-// 圖的比例而不是世界座標 —— 球場尺寸一改，整圈房子會自己跟著走。
-function onMat(fx, fy) {
-  return [MAT_OFFSET.x + (fx - 0.5) * MAT.w, MAT_OFFSET.z + (fy - 0.5) * MAT.d]
-}
-
-// 把墊子上印著的房子，用同一棟的去背圖立在原位。地面圖暫時不換，所以平躺的那一份還在
-// 底下 —— 等場地換成只有球場線的那張（temp/scene/Taipei Plaza Court Markings.png）才會消失。
+// 把廣場上的建築立成去背圖。地面那張只有球場白線，房子全部在這裡擺。
 //
 // box 是圖裡真正有畫東西的範圍（量 alpha 量出來的比例）。四周的透明邊不裁掉的話，房子
 // 會浮在半空中、而且寬高比是連空白一起算的，會被拉扁。
-//
-// yaw 是正面轉向球場的角度。沒有轉到底（90°）—— 鏡頭是從正前方俯視，轉滿會變成一條線。
-// 左邊的往右轉（正值），右邊的往左轉（負值）。
 const BUILDING_ART = {
   store: {
     url: '/temp/scene/Colorful 24H Convenience Storefront.png',
@@ -174,7 +184,7 @@ const BUILDING_ART = {
   },
   mrt: {
     url: '/temp/scene/Taipei MRT Exit 5 Isometric Sticker.png',
-    img: { w: 1312, h: 1199 }, box: { x0: 0.205, y0: 0.076, x1: 0.795, y1: 0.930 }, h: 2.1
+    img: { w: 1312, h: 1199 }, box: { x0: 0.205, y0: 0.076, x1: 0.795, y1: 0.930 }, h: 3.5
   },
   blueHouse: {
     url: '/temp/scene/Pixel-Art House with Blue Roof and Flower Planters.png',
@@ -182,24 +192,127 @@ const BUILDING_ART = {
   },
   gardenHouse: {
     url: '/temp/scene/Pixel-Art House with Rooftop Garden.png',
-    img: { w: 1774, h: 887 }, box: { x0: 0.182, y0: 0.050, x1: 0.803, y1: 0.911 }, h: 2.1
+    img: { w: 1774, h: 887 }, box: { x0: 0.182, y0: 0.050, x1: 0.803, y1: 0.911 }, h: 2.0
+  },
+  temple: {
+    url: '/temp/scene/Ornate Chinese Temple with Guardian Lions.png',
+    img: { w: 1774, h: 887 }, box: { x0: 0.048, y0: 0.171, x1: 0.953, y1: 0.900 }, h: 2.4
+  },
+  // 這張的去背邊緣帶一圈光暈（alpha 0 的暖色），alphaTest 會把它切掉，所以 box 量的是
+  // alpha > 0.4 的範圍，不是 alpha > 0 的 —— 用後者會多框進一圈看不見的邊，房子被拉扁。
+  nightMarket: {
+    url: '/temp/scene/Shilin Night Market Entrance Stall.png',
+    img: { w: 1536, h: 1024 }, box: { x0: 0.067, y0: 0.147, x1: 0.943, y1: 0.846 }, h: 2.3
+  },
+  // 廣場上的老榕樹，樹下一圈磚砌花台加一張長椅。原圖那張場地的右上角就是它。
+  banyan: {
+    url: '/temp/scene/Glowing Banyan Tree with Curved Bench.png',
+    img: { w: 1536, h: 1024 }, box: { x0: 0.087, y0: 0.011, x1: 0.936, y1: 0.946 }, h: 2.5
+  },
+  // 磚砌花台。矮而寬，拿來填牆腳的空檔 —— 牆與地面之間少了這一層，房子看起來像貼上去的。
+  planter: {
+    url: '/temp/scene/Colorful Brick Planter with Blooming Flowers.png',
+    img: { w: 1774, h: 887 }, box: { x0: 0.227, y0: 0.280, x1: 0.773, y1: 0.664 }, h: 0.52
+  },
+  // 桌椅不是建築，高度照人的尺度抓 —— 一把陽傘大概到路燈的一半，不是一棟房子那麼高。
+  foodStall: {
+    url: '/temp/scene/Night Market Food Stall with Bubble Tea Sign.png',
+    img: { w: 1536, h: 1024 }, box: { x0: 0.167, y0: 0.070, x1: 0.826, y1: 0.919 }, h: 1.6
   }
 }
 
-// 哪一棟立在哪。at 是那棟在墊子圖上的位置：
-// 超商 左緣上段、捷運口 左緣下段、藍屋頂 左上角、頂樓花園 右上角。
+// 房子排成 ㄇ 字：遠邊一橫，左右兩豎往自己這邊延伸，近邊不封（那是玩家坐的位置）。
 //
-// 左右兩棟比圖上的位置往內挪了一點。鏡頭是對著球場取景的，墊子的左右邊本來就在畫面外
-// （左緣約在 -15%、右緣約在 +111%），照原位立就只看得到一角。往內挪到看得見，但還是在
-// 白線外面的廣場上。要完全照原位，得把鏡頭往後拉，那就會犧牲招式卡的可讀性。
+// 三道邊都壓在墊子的邊界線上，不往內縮 —— 往內縮會在牆與墊子邊之間留一條空地，
+// 看起來像房子擺在廣場裡，而不是廣場的邊就是這些房子。
 //
-// 四棟都在遠側或左右外緣。近側那排房子沒有立起來 —— 鏡頭從近側俯視，站在那裡的東西會
-// 整排擋在自己的手牌前面。
+// 邊界直接從墊子算，不是手寫座標：換一張墊子圖或改球場尺寸，整個 ㄇ 自己跟著走。
+const MAT_EDGE = {
+  // 往內縮一段再站。貼著最外緣站的話，房子背後直接就是背景色 —— 看起來像立在桌子邊上
+  // 的紙牌，不像蓋在廣場上。留一段地在它們後面，才踩得住。
+  //
+  // 左右縮得比遠邊少一半：球場左右各只有 2.27 的空地（墊子 13.14、球場 8.6），縮太多
+  // 兩道牆就壓到球場白線上了。遠邊那一側因為圖加高過，後面空地多得是。
+  side: 0.25,
+  far_: 2.0,
+  get left() { return MAT_OFFSET.x - MAT.w / 2 + this.side },
+  get right() { return MAT_OFFSET.x + MAT.w / 2 - this.side },
+  get far() { return MAT_OFFSET.z - MAT.d / 2 + this.far_ },
+  // 近邊例外，不往內縮：手牌就鋪在那附近，往內縮等於站到卡上面去。
+  get near() { return MAT_OFFSET.z + MAT.d / 2 }
+}
+
+// 兩豎上每一棟站的位置。間距抓得比最寬的那一棟還寬 —— 排滿會變成一道連續的牆，
+// 中間看不出是幾棟房子；留空才看得出來這是一條街。
+//
+// 兩豎上每一棟站的位置。轉角那一棟不在這裡面 —— 它是遠排跟側排共用的一棟（見下面的
+// 轉角），排進來就會兩棟疊在同一個角上。
+//
+// 間距 2.75，而每一棟的寬度都壓在 2.75 以下（高度就是照這個回推的，見各棟的 h）：
+// 縫留得出來，但不會大到看起來像缺了一棟。
+const LEG_Z = [-3.25, -0.5, 2.25, 5.0]
+// 相鄰兩棟中間那一點。花圃塞在這裡 —— 房子與房子之間那道縫是整條街上唯一空著的地方，
+// 填起來街就連成一氣，不填會一直看到縫後面的背景。
+const LEG_GAP = LEG_Z.slice(0, -1).map((z, i) => (z + LEG_Z[i + 1]) / 2)
+
+// 房子排成 ㄇ 字：遠邊一橫，左右兩豎往自己這邊延伸，近邊不封（那是玩家坐的位置）。
+//
+// yaw 分兩類，因為建築跟擺設在現實裡本來就不是同一回事：
+//
+//   建築物順著它站的那條邊界 —— 遠邊一橫面向玩家（0°），左右兩豎面向球場（±90°）。
+//   房子是沿街蓋的，牆面貼著路。
+//
+//   擺設物（夜市桌椅、花台、榕樹）維持平躺在場上的朝向（小角度）。它們是擺在廣場上的
+//   東西，不是牆的一部分，沒有理由跟著邊界轉 —— 轉過去就只剩一條邊，桌椅跟花叢本來
+//   就是要給人看正面的。
+//
+// 哪一邊放什麼照原本那張夜市場地圖：超商與捷運口在左、夜市在右、天后宮在正後方。
 const BUILDINGS = [
-  { ...BUILDING_ART.store, at: onMat(0.115, 0.255), yaw: 34 },
-  { ...BUILDING_ART.mrt, at: onMat(0.115, 0.530), yaw: 34 },
-  { ...BUILDING_ART.blueHouse, at: onMat(0.240, 0.035), yaw: 8 },
-  { ...BUILDING_ART.gardenHouse, at: onMat(0.885, 0.110), yaw: -22 }
+  // ㄇ 的那一橫。天后宮擺中間當主景。
+  { ...BUILDING_ART.temple, at: [0, MAT_EDGE.far], yaw: 0, h: 3.0  },
+
+  // 兩個轉角各一棟，不是遠排跟側排各站一棟 —— 那兩棟會疊在同一個角上。
+  // 角度取 25°：遠排是 0°、側排是 90°，轉角剛好夾在中間偏向鏡頭，就像真的街角房子
+  // 兩面都臨街。完全不轉會跟遠排連成一直線，轉到 90° 又跟側排連成一直線，都看不出是角。
+  { ...BUILDING_ART.blueHouse, at: [MAT_EDGE.left + 1, MAT_EDGE.far], yaw: 25, h: 1.9 },
+  { ...BUILDING_ART.gardenHouse, at: [MAT_EDGE.right - 1, MAT_EDGE.far], yaw: -25, h: 2.3 },
+
+  // 左腳：捷運口在正中間（第 2、3 格之間的那一格），超商與民宅排兩側。
+  { ...BUILDING_ART.store, at: [MAT_EDGE.left + 0.2, LEG_Z[0]+0.4], yaw: 85, h: 3.2 },
+  { ...BUILDING_ART.mrt, at: [MAT_EDGE.left, LEG_Z[1] + 0.4], yaw: 87, h: 3.5 },
+  { ...BUILDING_ART.gardenHouse, at: [MAT_EDGE.left + 0.2, LEG_Z[2] + 0.8], yaw: 90, h: 2.3 },
+
+
+  // 右腳：夜市入口在正中間。
+  // 夜市那張圖最寬（寬高比 1.88），所以它的高度壓得比旁邊的民宅低 —— 不壓的話那一格
+  // 會撐破間距，整條街變成一片連在一起的牆。
+  { ...BUILDING_ART.blueHouse, at: [MAT_EDGE.right, LEG_Z[0]], yaw: -90, h: 2 },
+  { ...BUILDING_ART.nightMarket, at: [MAT_EDGE.right -0.2, LEG_Z[1]], yaw: -90, h: 2.5 },
+  { ...BUILDING_ART.gardenHouse, at: [MAT_EDGE.right, LEG_Z[2] + 0.6], yaw: -90, h: 2.1 },
+
+
+  // 夜市桌椅擺在夜市入口前面的廣場上，不在牆線上 —— 它是擺設，不是牆。
+  { ...BUILDING_ART.foodStall, at: [MAT_EDGE.right - 1, 1], yaw: -30 },
+
+  // 榕樹站在那一橫前面，不跟房子切齊在同一條線上 —— 一排東西全部對齊會像佈景板。
+  // 不能再往前：它的樹冠有 3.4 寬，站到對手手牌那一排（z −4.07）就會蓋住卡。
+  { ...BUILDING_ART.banyan, at: [3.2, MAT_EDGE.far + 0.6], yaw: -6 },
+
+  // 花台塞在側排房子與房子的縫裡，順著牆站（±90°）—— 橫著放的話它比縫還寬，
+  // 會變成擺在街中間而不是嵌在縫裡。
+  { ...BUILDING_ART.planter, at: [MAT_EDGE.left +0.4, LEG_GAP[0]+0.4], yaw: 90 , h: 0.6},
+  { ...BUILDING_ART.planter, at: [MAT_EDGE.left +0.4, LEG_GAP[1]+0.5], yaw: 90 , h: 0.6},
+  { ...BUILDING_ART.planter, at: [MAT_EDGE.right -0.8, LEG_GAP[0]-0.4], yaw: -90 , h: 0.6},
+  { ...BUILDING_ART.planter, at: [MAT_EDGE.right -0.4, LEG_GAP[2]+0.5], yaw: -90 , h: 0.6},
+
+  // 遠排那一道的縫也補一個，橫著放 —— 那一排是正面朝鏡頭的，花圃跟著橫。
+  { ...BUILDING_ART.planter, at: [-3.0, MAT_EDGE.far + 0.7], yaw: 0 },
+
+  // 近邊只有花台，沒有房子：ㄇ 的開口在這裡，而且房子站在這裡會夾在鏡頭與手牌之間。
+  { ...BUILDING_ART.planter, at: [-4.6, MAT_EDGE.near], yaw: 3 },
+  { ...BUILDING_ART.planter, at: [-1.55, MAT_EDGE.near], yaw: 1 },
+  { ...BUILDING_ART.planter, at: [1.55, MAT_EDGE.near], yaw: -1 },
+  { ...BUILDING_ART.planter, at: [4.6, MAT_EDGE.near], yaw: -3 }
 ]
 
 // ── 桌面座標 ──────────────────────────────────────────────────────────────
@@ -218,11 +331,11 @@ const HAND_Z = HALF_D + 0.95
 // 名字就會被螢幕切掉（手牌離鏡頭近，透視會把它放大，比球場邊界更早出框）。
 const HAND_X = [-2.87, -0.957, 0.957, 2.87]
 // 半場是寬扁的，所以同一半裡的東西是左右排開，不是前後疊著：
-// 角色卡在左、出招槽在中、骰子在右。對手整組是鏡像。
-const MY_SLOT = new THREE.Vector3(0.1, 0, 1.45)
-const FOE_SLOT = new THREE.Vector3(-0.1, 0, -1.45)
-const MY_CHARA_POS = new THREE.Vector3(-2.6, 0, 1.45)
-const FOE_CHARA_POS = new THREE.Vector3(2.6, 0, -1.45)
+// 出招槽在左、角色卡在中、骰子在右。對手整組是鏡像（他的左手邊就是我們看到的右邊）。
+const MY_SLOT = new THREE.Vector3(-2.6, 0, 1.45)
+const FOE_SLOT = new THREE.Vector3(2.6, 0, -1.45)
+const MY_CHARA_POS = new THREE.Vector3(0.1, 0, 1.45)
+const FOE_CHARA_POS = new THREE.Vector3(-0.1, 0, -1.45)
 // 四顆骰子排開來的中心。整排要落在擲骰區裡 —— 有一顆站在牆外的話，物理一開場就把它
 // 推出去，上一版那顆站進出招槽的骰子就是這樣來的。
 const DICE_ORIGIN = new THREE.Vector3(2.55, 0, 1.5)
@@ -237,8 +350,8 @@ const SNAP_RADIUS = 1.3
 // 本來就是背景，讓它溢出畫面，螢幕才留給球場跟卡片。
 // 比剛好框得住再大一點：鏡頭會左右擺，擺到底的時候靠近鏡頭那一側會被放大，剛好框住
 // 的東西就會被切掉。留多少跟擺幅成正比 —— 擺幅砍一半，這裡也跟著收回來一些。
-const FIT_RADIUS = 4.75
-const FIT_TARGET = new THREE.Vector3(0, 0, 1.25)
+const FIT_RADIUS = 4.25
+const FIT_TARGET = new THREE.Vector3(0, 0, 0.70)
 // 視線方向（從目標往相機），決定俯角。約 48° —— 還看得到卡片與骰子的厚度，但卡面
 // 已經接近正對鏡頭，字不會被壓扁。再低下去（更斜）字就開始難讀，那是上一版的問題。
 const VIEW_DIR = new THREE.Vector3(0, 0.74, 0.67).normalize()
@@ -251,9 +364,11 @@ const CHARA_SIZE = 0.78
 // 滾過底線、滾到邊線外的地磚上，都算數。
 //
 // 唯一真正的邊界是中線（不能滾到對手那半）與桌布自己的邊。
+// 擲骰區。左右兩邊退到房子那一排的內側（MAT_EDGE.inset + 骰子半徑的餘裕），不然骰子
+// 會滾進牆腳、從房子中間穿出來 —— 房子是平面，沒有實體擋它。
 const DICE_ZONE = {
-  get minX() { return MAT_OFFSET.x - MAT.w / 2 + 0.3 },
-  get maxX() { return MAT_OFFSET.x + MAT.w / 2 - 0.3 },
+  get minX() { return MAT_OFFSET.x - MAT.w / 2 + MAT_EDGE.side + 0.5 },
+  get maxX() { return MAT_OFFSET.x + MAT.w / 2 - MAT_EDGE.side - 0.5 },
   minZ: 0.15,
   get maxZ() { return MAT_OFFSET.z + MAT.d / 2 - 0.3 }
 }
@@ -542,6 +657,19 @@ function charaCardTexture(who) {
   })
 }
 
+// 畫面最上方那條對戰 banner。自己在左、對手在右，中間 VS —— 格鬥遊戲那套版面。
+// 兩條血量從外側往中間縮，所以誰正在輸是用「哪一邊的顏色退得比較多」看的，不是比數字。
+//
+// 顏色的門檻跟桌上那條血條共用（見 hpColor）：同一個血量在兩個地方不該是兩種顏色。
+function hpColor(who) {
+  const pct = Math.max(0, who.hp) / who.hpMax
+  return pct > 0.5 ? '#AEFF3E' : pct > 0.25 ? '#FBC200' : '#E72148'
+}
+const vsSides = computed(() => [
+  { key: 'me', who: ME, bench: MY_BENCH },
+  { key: 'foe', who: FOE, bench: FOE_BENCH }
+].map(s => ({ ...s, pct: Math.max(0, Math.min(1, s.who.hp / s.who.hpMax)) * 100, color: hpColor(s.who) })))
+
 // 血條會被打掉血，所以要能重畫。texture() 畫一次就完了，這裡自己留著 canvas 跟
 // texture，扣血時重畫同一張。
 const hpBars = new Map()
@@ -567,7 +695,7 @@ function paintHp(ctx, w, h, who) {
   roundRect(ctx, 0, 0, w, h, 26)
   ctx.fill()
   const pct = Math.max(0, who.hp) / who.hpMax
-  ctx.fillStyle = pct > 0.5 ? '#AEFF3E' : pct > 0.25 ? '#FBC200' : '#E72148'
+  ctx.fillStyle = hpColor(who)
   if (pct > 0) {
     roundRect(ctx, 12, 12, (w - 24) * pct, h - 24, 18)
     ctx.fill()
@@ -646,7 +774,7 @@ function init() {
   // 要先於場景裡的東西 —— 卡片一邊建一邊往物理世界裡加自己的實體。
   initPhysics()
 
-  camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100)
+  camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100)
 
   scene.add(new THREE.HemisphereLight('#ffffff', '#4a4336', 1.0))
   const key = new THREE.DirectionalLight('#fff4e0', 1.5)
@@ -702,8 +830,12 @@ function init() {
   // alphaTest 讓影子跟著輪廓走，不然投下去是一個方塊。
   PROPS.forEach(prop => {
     // 有 logo 的（路燈）要把兩張圖疊起來畫，所以走 canvas；沒有的直接載圖就好。
-    const tex = prop.logo
-      ? imageTexture(prop.img.w, prop.img.h, { art: prop.url, logo: bundled(logoUrl) }, (ctx, w, h, img) => {
+    //
+    // mirrored 是給右半場那幾根用的。那幾根整個網格是 scale.x = -1 鏡像的，旗子才會朝內，
+    // 但鏡像是整張貼圖一起翻 —— logo 會跟著變成反的字。所以先在 canvas 上把 logo 反著畫，
+    // 網格再翻回來，logo 就是正的。旗子本身左右對稱，翻不翻都一樣。
+    const lampTexture = mirrored =>
+      imageTexture(prop.img.w, prop.img.h, { art: prop.url, logo: bundled(logoUrl) }, (ctx, w, h, img) => {
         ctx.clearRect(0, 0, w, h)
         if (img.art) ctx.drawImage(img.art, 0, 0, w, h)
         if (!img.logo) return
@@ -716,27 +848,41 @@ function init() {
         const k = Math.min((box.w - pad * 2) / img.logo.width, (box.h - pad * 2) / img.logo.height)
         const dw = img.logo.width * k
         const dh = img.logo.height * k
-        ctx.drawImage(img.logo, box.x + (box.w - dw) / 2, box.y + (box.h - dh) / 2, dw, dh)
+        const dx = box.x + (box.w - dw) / 2
+        const dy = box.y + (box.h - dh) / 2
+        if (!mirrored) { ctx.drawImage(img.logo, dx, dy, dw, dh); return }
+        ctx.save()
+        ctx.translate(dx + dw / 2, 0)
+        ctx.scale(-1, 1)
+        ctx.drawImage(img.logo, -dw / 2, dy, dw, dh)
+        ctx.restore()
       })
-      : (() => {
-        const t = new THREE.TextureLoader().load(prop.url)
-        t.colorSpace = THREE.SRGBColorSpace
-        disposables.push(t)
-        return t
-      })()
 
-    // 材質共用一份。DoubleSide 是因為朝內的那幾根是用 scale.x = -1 鏡像的 ——
-    // 鏡像會把正反面翻過來，單面材質會整個不見。
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex, transparent: true, alphaTest: 0.4, roughness: 0.85, side: THREE.DoubleSide
+    // DoubleSide 是因為朝內的那幾根是用 scale.x = -1 鏡像的 —— 鏡像會把正反面翻過來，
+    // 單面材質會整個不見。
+    const material = mirrored => new THREE.MeshStandardMaterial({
+      map: prop.logo
+        ? lampTexture(mirrored)
+        : (() => {
+          const t = new THREE.TextureLoader().load(prop.url)
+          t.colorSpace = THREE.SRGBColorSpace
+          disposables.push(t)
+          return t
+        })(),
+      transparent: true, alphaTest: 0.4, roughness: 0.85, side: THREE.DoubleSide
     })
+    // 沒有 logo 的（石墩）兩邊長一樣，材質共用一份就夠。
+    const mats = prop.logo ? { false: material(false), true: material(true) } : (() => {
+      const one = material(false)
+      return { false: one, true: one }
+    })()
     const w = prop.h * prop.img.w / prop.img.h
     const geo = new THREE.PlaneGeometry(w, prop.h)
 
     prop.at.forEach(([x, z]) => {
       // 旗子在圖的右半邊，所以右半場那幾根要鏡像，旗面才會朝向場地中央。
       const flip = x > 0
-      const mesh = new THREE.Mesh(geo, mat)
+      const mesh = new THREE.Mesh(geo, mats[flip])
       // 底邊貼著桌面，所以中心抬高一半的高度。
       mesh.position.set(x, prop.h / 2, z)
       if (flip) mesh.scale.x = -1
@@ -758,7 +904,7 @@ function init() {
 
   // 立起來的建築物。跟路燈一樣是一張去背圖豎著，差別是位置來自墊子圖、每棟各自轉一個角度。
   //
-  // 沒有物理實體 —— 它們全在骰子的牆外面（牆貼著墊子邊往內 0.3），骰子碰不到。
+  // 沒有物理實體 —— 擲骰區的牆退到它們內側（見 DICE_ZONE），骰子到不了這一圈。
   BUILDINGS.forEach(b => {
     const tex = new THREE.TextureLoader().load(b.url)
     tex.colorSpace = THREE.SRGBColorSpace
@@ -1450,8 +1596,15 @@ function reset() {
   picked.value = null
 }
 
-onMounted(init)
+// 對戰 banner 佔掉畫面最上緣，所以 App 右上角那一列（音量、語言）要讓開。數字留在這裡
+// 而不是寫進 GlobalTopBar —— banner 多高只有這一頁知道，寫在那邊兩邊會各自飄。
+const TOPBAR_OFFSET = '3.5rem'
+onMounted(() => {
+  document.documentElement.style.setProperty('--topbar-offset', TOPBAR_OFFSET)
+  init()
+})
 onBeforeUnmount(() => {
+  document.documentElement.style.removeProperty('--topbar-offset')
   if (raf) cancelAnimationFrame(raf)
   if (ro) ro.disconnect()
   // three 不會自己回收 GPU 資源，而這一頁每進出一次就會再建一整組。
@@ -1477,10 +1630,37 @@ onBeforeUnmount(() => {
     ></canvas>
 
 <!-- 右上角是 App 的音量與語言（GlobalTopBar），所以這一列只佔左半邊，
-         重置鍵放左下角。 -->
+         重置鍵放左下角。標籤改排在返回鍵底下而不是旁邊 —— 中間那塊讓給血量狀態列，
+         並排的話在手機寬度下會被蓋住。 -->
     <div class="b3d-top">
       <button class="b3d-btn" @click="emit('back')">← {{ t('common.back') }}</button>
       <span class="b3d-tag">{{ t('battle3d.mock') }}</span>
+    </div>
+
+    <!-- 對戰 banner。自己在左、對手在右，中間 VS —— 格鬥遊戲那套版面，兩條血量對沖著
+         畫，一眼看得出誰正在輸。左上角是返回、右上角是 App 的音量與語言，所以這一條
+         貼著畫面最上緣橫跨整個寬度，從那兩塊下面穿過去。 -->
+    <div class="b3d-vs">
+      <div v-for="side in vsSides" :key="side.key" class="b3d-vs-side" :class="side.key">
+        <div class="b3d-vs-team">
+          <img :src="asset(side.who.art)" class="b3d-vs-face" :alt="side.who.name">
+          <!-- 還沒上場的兩隻。對手的還沒翻開前只畫一個問號 —— 畫了圖等於洩底牌。 -->
+          <span v-for="(b, i) in side.bench" :key="i" class="b3d-vs-bench" :class="{ hidden: !b.revealed }">
+            <img v-if="b.revealed" :src="asset(b.art)" class="b3d-vs-bench-img" :alt="b.name">
+            <template v-else>?</template>
+          </span>
+        </div>
+        <div class="b3d-vs-meta">
+          <div class="b3d-vs-line">
+            <span class="b3d-vs-name">{{ side.who.name }}</span>
+            <span class="b3d-vs-num">{{ Math.max(0, side.who.hp) }}<span class="b3d-vs-max">/{{ side.who.hpMax }}</span></span>
+          </div>
+          <div class="b3d-vs-track">
+            <div class="b3d-vs-fill" :style="{ width: side.pct + '%', background: side.color }"></div>
+          </div>
+        </div>
+      </div>
+      <div class="b3d-vs-badge">VS</div>
     </div>
 
     <button class="b3d-btn b3d-reset" @click="reset">{{ t('battle3d.reset') }}</button>
@@ -1497,8 +1677,6 @@ onBeforeUnmount(() => {
             <img v-if="rolled.chara" :src="asset(`image/ICON/${rolled.chara}.png`)" class="b3d-chip big" :alt="rolled.chara">
           </span>
         </div>
-
-        <div v-if="!canPay" class="b3d-sheet-note">{{ t('battle3d.shortage') }}</div>
 
         <button class="b3d-choice" :disabled="!canPay || charaForced" @click="pickResult('success')">
           <img :src="asset(`image/ICON/${playedMove.type}.png`)" class="b3d-chip" :alt="playedMove.type">
@@ -1554,14 +1732,94 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* canvas 載好之前看到的也是這一張底，所以要跟 scene.background 同色，不然會先閃一下。 */
-.b3d { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+.b3d {
+  position: absolute; inset: 0; overflow: hidden; background: var(--bg);
+  /* 浮在 3D 上的面板共用這一張底：血量狀態列、判定選單、擲骰結果。三個地方各自寫一組
+     rgba 的話，調深淺就得記得三個地方都改，而漏掉的那一個會看起來像另一個東西。 */
+  --b3d-panel: rgba(38, 36, 32, .55);
+  --b3d-panel-blur: blur(0.125rem);
+}
 .b3d-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .b3d-top {
   position: absolute; z-index: 2;
-  top: calc(0.375rem + env(safe-area-inset-top, 0px)); left: 0.5rem;
-  display: flex; align-items: center; gap: 0.5rem;
+  top: calc(3.5rem + env(safe-area-inset-top, 0px)); left: 0.5rem;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem;
 }
 /* 畫面四周是淺色底，所以這兩塊沒有底的字用 --sub，跟其他畫面的次要字同一個灰。 */
+/* ── 對戰 banner ──────────────────────────────────────────────────────────
+   格鬥遊戲那套：兩條血量貼著畫面上緣對沖，中間一個 VS。
+
+   佔住畫面最上緣整條，返回鍵與音量／語言鍵都排到它底下 —— 賽況是這一頁最該先看到的
+   東西，不該讓給兩顆工具鍵。那兩塊各自讓開的方式見 .b3d-top 與 --topbar-offset。 */
+.b3d-vs {
+  position: absolute; z-index: 3;
+  top: env(safe-area-inset-top, 0px); left: 0; right: 0;
+  display: flex; align-items: stretch; gap: 0.375rem;
+  padding: 0.375rem 0.5rem 0.5rem;
+  background: linear-gradient(to bottom, rgba(26, 26, 24, .78), rgba(26, 26, 24, .5) 70%, transparent);
+  pointer-events: none;
+}
+/* VS 要在兩邊中間，但它在 DOM 裡排最後（兩側是 v-for 出來的）—— 用 order 排，
+   不是為了版面去拆那個迴圈。 */
+.b3d-vs-side.me { order: 1; }
+.b3d-vs-badge { order: 2; }
+.b3d-vs-side.foe { order: 3; }
+.b3d-vs-side { flex: 1; display: flex; align-items: center; gap: 0.375rem; min-width: 0; }
+/* 上場的那隻跟還沒上場的排一起：大的在外側，小的往中間縮。 */
+.b3d-vs-team { display: flex; align-items: center; gap: 0.25rem; flex: none; }
+.b3d-vs-side.foe .b3d-vs-team { flex-direction: row-reverse; }
+.b3d-vs-bench {
+  width: 1.5rem; height: 1.5rem; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; overflow: hidden;
+  background: rgba(0, 0, 0, .45); border: 0.0625rem solid rgba(255, 255, 255, .3);
+  font-size: 0.6875rem; font-weight: 900; color: rgba(255, 255, 255, .7);
+}
+.b3d-vs-bench-img { width: 100%; height: 100%; object-fit: cover; background: #FFFFFF; }
+/* 對手整組鏡像：頭像在外側、血條從外側往中間縮。兩邊都從中間長出來的話，
+   看起來像兩條獨立的進度條，不是在互打。 */
+.b3d-vs-side.foe { flex-direction: row-reverse; }
+.b3d-vs-face {
+  width: 2.125rem; height: 2.125rem; flex: none;
+  border-radius: 50%; object-fit: cover;
+  background: #FFFFFF; border: 0.0625rem solid rgba(255, 255, 255, .55);
+}
+.b3d-vs-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1875rem; }
+.b3d-vs-line { display: flex; align-items: baseline; gap: 0.3125rem; }
+.b3d-vs-side.foe .b3d-vs-line { flex-direction: row-reverse; }
+.b3d-vs-name {
+  font-size: 0.625rem; font-weight: 900; color: #FFFFFF; letter-spacing: 0.04em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 等寬數字，扣血時名字不會被推著跑。 */
+.b3d-vs-num {
+  margin-left: auto; font-size: 0.5625rem; font-weight: 900; color: #FFFFFF;
+  font-variant-numeric: tabular-nums; flex: none;
+}
+.b3d-vs-side.foe .b3d-vs-num { margin-left: 0; margin-right: auto; }
+.b3d-vs-max { opacity: .5; }
+/* 斜的，像格鬥遊戲的血條。裡面的填充跟著斜，所以不用另外處理。 */
+/* 血條比角色那一排矮：三隻角色是這條 banner 的主角，血量是附在旁邊的讀數。 */
+.b3d-vs-track {
+  height: 0.375rem; border-radius: 0.125rem; overflow: hidden;
+  background: rgba(0, 0, 0, .55);
+  border: 0.0625rem solid rgba(255, 255, 255, .5);
+  transform: skewX(-14deg);
+}
+.b3d-vs-fill {
+  height: 100%;
+  /* 上緣一道亮邊：純色填充在斜框裡看起來是平的，加了反光才像一條會發亮的血條。 */
+  box-shadow: inset 0 0.0625rem 0 rgba(255, 255, 255, .55), inset 0 -0.125rem 0 rgba(0, 0, 0, .22);
+  transition: width .28s ease-out;
+}
+/* 對手那條靠右長，所以從外側（右邊）往中間縮。 */
+.b3d-vs-side.foe .b3d-vs-fill { margin-left: auto; }
+.b3d-vs-badge {
+  flex: none; align-self: center;
+  font-size: 0.75rem; font-weight: 900; font-style: italic; letter-spacing: 0.02em;
+  color: #FFE58A;
+  text-shadow: 0 0.0625rem 0 #8A5A00, 0 0 0.375rem rgba(255, 200, 60, .6);
+}
 .b3d-tag {
   font-size: 0.5625rem; font-weight: 900; letter-spacing: 0.06em;
   color: var(--sub);
@@ -1593,7 +1851,8 @@ onBeforeUnmount(() => {
   display: flex; align-items: center; gap: 0.25rem;
   padding: 0.3125rem 0.625rem;
   border-radius: 1rem;
-  background: rgba(0, 0, 0, .55);
+  background: var(--b3d-panel);
+  backdrop-filter: var(--b3d-panel-blur);
 }
 .b3d-chip { width: 1.125rem; height: 1.125rem; object-fit: contain; flex: none; }
 .b3d-chip.big { width: 1.5rem; height: 1.5rem; }
@@ -1633,8 +1892,8 @@ onBeforeUnmount(() => {
   display: flex; flex-direction: column; gap: 0.25rem;
   padding: 0.5rem;
   border-radius: 0.875rem;
-  background: rgba(255, 255, 255, .34);
-  backdrop-filter: blur(0.125rem);
+  background: var(--b3d-panel);
+  backdrop-filter: var(--b3d-panel-blur);
   box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, .35);
 }
 .b3d-sheet-head {
@@ -1644,12 +1903,6 @@ onBeforeUnmount(() => {
   color: #FFFFFF; font-size: 0.75rem; font-weight: 900;
 }
 .b3d-sheet-roll { margin-left: auto; display: flex; align-items: center; gap: 0.125rem; }
-.b3d-sheet-note {
-  padding: 0.1875rem 0.5rem;
-  border-radius: 0.5rem;
-  background: rgba(255, 255, 255, .45);
-  font-size: 0.5625rem; font-weight: 800; color: #C21E19;
-}
 .b3d-choice {
   display: flex; align-items: center; gap: 0.3125rem;
   padding: 0.4375rem 0.5rem;
