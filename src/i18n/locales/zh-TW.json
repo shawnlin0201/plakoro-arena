@@ -70,6 +70,17 @@
     "weaknessShort": "弱點",
     "comingSoon": "即將推出"
   },
+  "diceMode": {
+    "title": "這場要用哪種骰子？",
+    "physical": {
+      "name": "實體骰",
+      "desc": "用你們自己的骰子丟在桌上。app 不擲骰，擲完由你在畫面上點這一擲算什麼。"
+    },
+    "virtual": {
+      "name": "虛擬骰",
+      "desc": "app 擲骰。兩個人要各自先配好自己那三顆的骰面，成功或失敗由 app 判定。"
+    }
+  },
   "energyDice": {
     "title": "設定你的能量骰",
     "hint": "點任一面調整能量，整場對戰都會用這 3 顆骰子擲骰。",

@@ -35,7 +35,15 @@ const hasChara = computed(() => mv.value.chara && mv.value.chara.length > 0 && !
 // physics: once state.diceTransforms syncs, their canvas replays the exact same final dice
 // pose (see playOpponentReplay()), so both screens show the identical result.
 const isMyTurn = computed(() => !online.myKey.value || online.myKey.value === state.turnPlayer)
-const needsThrow = computed(() => !!online.role.value && !state.charaDieFace)
+// 骰子歸誰擲。以前這裡問的是「在不在線上」，因為當時只有連線對戰會擲骰 —— 同機對戰
+// 加了虛擬骰之後那個等式就不成立了（見 useBattleState 的 diceMode）。
+//
+// 下面每一條都是同一個問題的不同面向：要不要顯示擲骰按鈕、擲完要不要先確認、角色骰
+// 能不能重擲、「成功／失敗」是程式判的還是人自己報的。真骰模式下 app 什麼都不知道，
+// 所以兩邊都開著讓人自己點；虛擬骰模式下結果已經確定，再讓人選就是允許謊報。
+const appRollsDice = computed(() => battle.appRollsDice())
+
+const needsThrow = computed(() => appRollsDice.value && !state.charaDieFace)
 const rolling = ref(false)
 const diceCanvasRef = ref(null)
 const oppDiceCanvasRef = ref(null)
@@ -46,7 +54,7 @@ const oppDiceCanvasRef = ref(null)
 // Purely a pacing gate, so it doesn't need to sync — the opponent already has their own separate
 // "對方判定招式中/已擲出" status text for the same wait.
 const resultAcked = ref(false)
-const awaitingAck = computed(() => !!online.role.value && !!state.charaDieFace && !resultAcked.value)
+const awaitingAck = computed(() => appRollsDice.value && !!state.charaDieFace && !resultAcked.value)
 
 // Rerolls granted by チャンスタックル / ラッキーパンチ on a previous turn.
 //
@@ -68,7 +76,7 @@ watch(() => state.phase, phase => {
   rerollingChara.value = false
 }, { immediate: true })
 
-const canReroll = computed(() => !!online.role.value && !!state.charaDieFace && rerollsLeft.value > 0)
+const canReroll = computed(() => appRollsDice.value && !!state.charaDieFace && rerollsLeft.value > 0)
 
 // The CHARACTER die only. The card grants another throw of that one die, not of the whole
 // handful — the energy that was rolled stays rolled, and with it whether the move can be paid
@@ -286,14 +294,14 @@ const successDmgClass = computed(() => {
 // Online only: whether the actual rolled energy types can pay this move's cost (see
 // onDiceRolled()) — null before the throw, so these stay permissive until then (the whole
 // button row is hidden behind needsThrow at that point anyway).
-const canSucceed = computed(() => !online.role.value || state.energySuccess !== false)
-const canFail = computed(() => !online.role.value || state.energySuccess !== true)
+const canSucceed = computed(() => !appRollsDice.value || state.energySuccess !== false)
+const canFail = computed(() => !appRollsDice.value || state.energySuccess !== true)
 
 // A pinned character die (FIX_CHARADICE_*) leaves only the rows covering the pinned
 // orientations selectable, unlike charaDiceBlocked which disables the lot.
 function charaAvailable(ce) {
   if (!hasChara.value || !charaDiceOrientationAllowed(ce.orientations, modOf(p.value, STEP.DICE_ROLL, 'fixCharaDie'))) return false
-  if (online.role.value && state.charaDieFace && !ce.orientations.includes(state.charaDieFace)) return false
+  if (appRollsDice.value && state.charaDieFace && !ce.orientations.includes(state.charaDieFace)) return false
   if (!canSucceed.value) return false
   return true
 }
@@ -303,7 +311,7 @@ function charaAvailable(ce) {
 // that effect must apply, so "success with no chara bonus" stops being a real outcome this turn.
 const successOnlyDisabled = computed(() => {
   if (!canSucceed.value) return true
-  return !!online.role.value && !!state.charaDieFace && (mv.value.chara || []).some(charaAvailable)
+  return appRollsDice.value && !!state.charaDieFace && (mv.value.chara || []).some(charaAvailable)
 })
 
 function charaHighlighted(ce) {

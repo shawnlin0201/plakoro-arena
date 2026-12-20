@@ -21,6 +21,10 @@ const trainerName = computed(() => t(`player.trainer${props.playerKey}`))
 // pick/move modal from their own screen.
 const isMine = computed(() => !online.myKey.value || online.myKey.value === props.playerKey)
 
+// 虛擬骰模式才要配骰 —— app 要擲，就得知道擲的是哪三顆。真骰模式下骰子在桌上，
+// app 不需要知道它長什麼樣（見 useBattleState 的 diceMode）。
+const appRollsDice = computed(() => battle.appRollsDice())
+
 const opponentStatus = computed(() => {
   if (p.value.locked) return t('select.opponentLocked')
   if (state.modals[props.playerKey]) return t('select.opponentPicking')
@@ -86,18 +90,22 @@ function confirmEnergyDice(dice) {
     </div>
     <template v-if="isMine && p.locked">
       <button
-        v-if="online.role.value && !p.energyDice"
+        v-if="appRollsDice && !p.energyDice"
         class="btn wide start-first-btn"
         :style="{ background: isA ? 'var(--trainerA-btn)' : 'var(--trainerB-btn)' }"
         @click="openEnergyDiceSetup"
       >{{ t('select.setupEnergyDice') }}</button>
-      <template v-else-if="battle.bothLocked()">
-        <button
-          v-if="!online.role.value"
-          class="btn wide start-first-btn"
-          :style="{ background: isA ? 'var(--trainerA-btn)' : 'var(--trainerB-btn)' }"
-          @click="startFirst"
-        >{{ t('select.startFirst') }}</button>
+      <!-- bothReady 而不是 bothLocked：虛擬骰還要等兩邊的骰子都配好。少了這一條，先配完
+           的那個人按得下「先攻」，另一邊就帶著一組空骰子進場，第一次擲骰才發現沒得擲。 -->
+      <template v-else-if="battle.bothReady()">
+        <template v-if="!online.role.value">
+          <button
+            class="btn wide start-first-btn"
+            :style="{ background: isA ? 'var(--trainerA-btn)' : 'var(--trainerB-btn)' }"
+            @click="startFirst"
+          >{{ t('select.startFirst') }}</button>
+          <button v-if="appRollsDice" class="edit-energy-dice-link" @click="openEnergyDiceSetup">{{ t('select.editEnergyDice') }}</button>
+        </template>
         <template v-else-if="!p.readyForFirst">
           <button
             class="btn wide start-first-btn"
@@ -108,6 +116,9 @@ function confirmEnergyDice(dice) {
         </template>
         <div v-else class="ready-waiting-label">{{ t('select.readyWaiting') }}</div>
       </template>
+      <!-- 骰子配好了但對手還沒。沒有這一條的話這張卡會整個空著，看起來像壞掉 ——
+           而且配完才想改的人會沒有入口。 -->
+      <button v-else-if="appRollsDice" class="edit-energy-dice-link" @click="openEnergyDiceSetup">{{ t('select.editEnergyDice') }}</button>
     </template>
 
     <EnergyDiceModal

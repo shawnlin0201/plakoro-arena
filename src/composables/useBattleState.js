@@ -55,9 +55,21 @@ function newPlayer() {
   }
 }
 
+// 這一場的骰子是誰在擲。
+//
+//   'virtual'  —— app 擲。兩邊都要先配好自己那三顆的骰面，之後每回合由 3D 骰盤擲。
+//   'physical' —— 人擲。真骰子丟在桌上，玩家自己讀，然後在畫面上點這一擲算什麼。
+//
+// 連線對戰只能是 virtual：兩個人不在同一張桌子旁邊，沒有一顆真骰子是兩邊都看得到的。
+// 同機對戰才有得選，而且要在進選角畫面之前決定 —— 配骰是選角流程的一部分，選到一半
+// 才改模式等於把前面做的事作廢。
+export const DICE_MODE = { virtual: 'virtual', physical: 'physical' }
+
 function freshState() {
   return {
     phase: "select",
+    // null = 還沒選。同機對戰開場先問，連線對戰一進房就定成 virtual。
+    diceMode: null,
     // Who the current step is waiting on. Usually `turnPlayer`, but an effect can hand the
     // decision to the other side — see enterPhase. null while nobody in particular is acting.
     actorKey: null,
@@ -756,14 +768,51 @@ export function useBattleState(movesRef) {
     }, moverKey, !!ctx.isMiss)
   }
 
+  // 再來一場。骰子模式留著 —— 桌上那盒骰子不會因為打完一場就換掉，每場都問一次是在
+  // 問一件不會變的事。要換模式就退回首頁再進來。
   function resetGame() {
+    const diceMode = state.diceMode
     Object.assign(state, freshState())
+    state.diceMode = diceMode
+  }
+
+  /**
+   * app 是不是這一場骰子的主人。
+   *
+   * 這個問題以前是用「在不在線上」回答的（online.role.value），因為當時只有連線對戰
+   * 會擲骰。同機對戰加了虛擬骰之後那個等式就不成立了，所以改成直接問模式本身 ——
+   * 畫面要判斷的是「骰子歸誰擲」，不是「連不連線」。
+   */
+  function appRollsDice() {
+    return state.diceMode === DICE_MODE.virtual
+  }
+
+  // null = 再問一次。進對戰模式時清掉，所以每次從首頁進來都會重新問 —— 骰子是從桌上
+  // 拿的，這次帶的跟上次不一定是同一盒。
+  function setDiceMode(mode) {
+    if (mode === null) { state.diceMode = null; return }
+    state.diceMode = mode === DICE_MODE.physical ? DICE_MODE.physical : DICE_MODE.virtual
+  }
+
+  /**
+   * 兩邊都準備好可以開打了嗎。
+   *
+   * 虛擬骰還要加一個條件：兩邊的骰子都配好了。少了這一條，先配好的那個人按得下「先攻」，
+   * 另一邊就會帶著一組空骰子進場，第一次擲骰才發現沒東西可擲。
+   */
+  function bothReady() {
+    if (!bothLocked()) return false
+    if (!appRollsDice()) return true
+    return !!state.players.A.energyDice && !!state.players.B.energyDice
   }
 
   return {
     state,
     opponentKey,
     bothLocked,
+    bothReady,
+    appRollsDice,
+    setDiceMode,
     hpBarClass,
     computeDisplayDamage,
     isCharaColorConditionMet,

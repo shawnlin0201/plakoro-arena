@@ -70,6 +70,17 @@
     "weaknessShort": "Weak",
     "comingSoon": "Coming soon"
   },
+  "diceMode": {
+    "title": "Which dice for this match?",
+    "physical": {
+      "name": "Real dice",
+      "desc": "Roll your own dice on the table. The app doesn't roll; you tap what the roll achieved."
+    },
+    "virtual": {
+      "name": "Virtual dice",
+      "desc": "The app rolls. Both players build their three energy dice first, and the app judges success or failure."
+    }
+  },
   "energyDice": {
     "title": "Set up your energy dice",
     "hint": "Tap any face to change its energy — these 3 dice get thrown for the whole match.",

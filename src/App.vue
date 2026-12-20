@@ -12,6 +12,7 @@ import OnlineApp from './components/online/OnlineApp.vue'
 import LeaderboardApp from './components/LeaderboardApp.vue'
 import FirstPickWheel from './components/FirstPickWheel.vue'
 import SelectBoard from './components/SelectBoard.vue'
+import DiceModePicker from './components/DiceModePicker.vue'
 import MoveSelectPanel from './components/MoveSelectPanel.vue'
 import DiceOverlay from './components/DiceOverlay.vue'
 import EffectPromptOverlay from './components/EffectPromptOverlay.vue'
@@ -90,6 +91,9 @@ const modeRequest = ref(null)
 
 function openMode(key, request = null) {
   modeRequest.value = request
+  // 每次從首頁進對戰都重問一次骰子模式。連線對戰是在這個畫面裡開房的，開了房會自己
+  // 定成虛擬骰（見 useOnlineRoom），所以清掉不會擋到連線那條路。
+  if (key === 'duel') battle.setDiceMode(null)
   mode.value = key
 }
 
@@ -245,7 +249,10 @@ onBeforeUnmount(uninstallButtonSfx)
              the previous arrangement gave the stepper no share at all and simply laid it on
              top, so the moment its contents wrapped it grew upward across the board. -->
         <div class="duel-content">
-        <SelectBoard v-if="state.phase === 'select'" />
+        <!-- 骰子模式沒決定之前不給進選角：虛擬骰要配骰，配骰是選角流程的一部分，選到
+             一半才改模式等於把前面做的事作廢。連線對戰一進房就定成虛擬骰，不會停在這裡。 -->
+        <DiceModePicker v-if="state.phase === 'select' && !state.diceMode" />
+        <SelectBoard v-else-if="state.phase === 'select'" />
         <FirstPickWheel v-else-if="state.phase === 'drawingFirst'" :winner-key="state.pendingFirstPick" />
         <Board v-else :turn-mode="inBattleBoard" />
 
