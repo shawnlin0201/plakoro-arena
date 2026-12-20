@@ -68,7 +68,8 @@
     },
     "empty": "No Pokémon available to choose. Please check that characters are registered in the database.",
     "weaknessShort": "Weak",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "evolveOnly": "Evolve to get"
   },
   "diceMode": {
     "title": "Which dice for this match?",
@@ -89,6 +90,8 @@
   "moveSelect": {
     "title": "Choose 4 moves for {name}",
     "confirm": "Confirm selected moves",
+    "evolveStage": "Four moves for the evolved form",
+    "evolveNext": "Next: moves after evolving",
     "opponentThinking": "Opponent is choosing a move…",
     "notice": {
       "rerollCharaSelf": "{from}: you may reroll your character die {n} time(s) this turn.",
@@ -119,7 +122,10 @@
     "rerollWaiting": "Waiting for your opponent to choose…",
     "rerollThrowTitle": "Your opponent made you reroll these {n} energy dice",
     "dropPickTitle": "Throw {n} fewer this turn — choose which to leave out",
-    "dropMark": "out"
+    "dropMark": "out",
+    "evolveAsk": "What did the evolution die show?",
+    "evolveHit": "Evolved",
+    "evolveMiss": "No evolution"
   },
   "effectPrompt": {
     "diceRollLabel": "{n}",

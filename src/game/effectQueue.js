@@ -1,4 +1,5 @@
 import { STEP, plantMod, modOf } from './turnMods'
+import { EVOLVE_FACE, advanceStage } from './evolution'
 
 export function pushDiceModBadge(player, name, type) {
   if (!player.diceModBadges) player.diceModBadges = []
@@ -414,18 +415,21 @@ function applyOneEffect(eff, ctx, answer) {
       // The one of the four the app can actually enforce: it owns the move-select screen.
       plantMod(ctx.opp, { step: STEP.MOVE_SELECT, kind: 'pickedByOpponent', from: ctx.mv.name, notice: 'pickEnemyWaza' })
       return null
-    // 進化セット 01–03 的「進化チャンス！」。它要第三顆骰（進化サイコロ）與中途把角色
-    // 換成下一階，兩件事引擎都還沒有 —— 這不是補一個 handler 能解決的，所以先只種一個
-    // 記號讓畫面說得出「這裡要擲進化骰」，狀態不動。
+    // 進化セット 01–03 的「進化チャンス！」。
     //
-    // 帶這兩個效果的卡在資料裡是 battle_ready: false，正常玩不到；留著這兩個 case 是為了
-    // 讓「沒有 handler」與「有 handler 但還沒實作機制」分得開 —— 前者會被 roster 的測試
-    // 擋下來，後者是刻意的。
+    // 進化骰跟角色骰同時擲（DiceOverlay 把它排在角色骰後面一起丟），所以這裡不擲骰 ——
+    // 讀的是桌上已經停好的那一面。擲骰是玩家的動作，引擎只負責讀。
+    //
+    // 擲失敗就什麼都不發生，連記號都不留：這一招本來就是賭一把，失敗不是狀態。
     case "SPECIAL_EVOLVE":
-      plantMod(ctx.mover, { step: STEP.DICE_ROLL, kind: 'evolve', hpBonus: eff.value, from: ctx.mv.name, notice: 'evolve' })
+      // 換上的四招是選角時就選好的那一組（見 useBattleState 的 confirmCharacterMoves）——
+      // 進化發生在對手等著的時候，那不是停下來挑牌的時機。
+      if (ctx.evolveFace === EVOLVE_FACE.hit) ctx.evolved = advanceStage(ctx.mover, eff.value)
       return null
+    // 角色骰站立：再一回合。卡面括號寫明「進化サイコロが失敗でも行う」，所以它跟上面
+    // 那一條完全獨立 —— 這一列是玩家從角色骰效果裡選出來的，進化成不成功不影響它。
     case "SPECIAL_EXTRA_TURN":
-      plantMod(ctx.mover, { step: STEP.MOVE_SELECT, kind: 'extraTurn', n: eff.value, from: ctx.mv.name, notice: 'extraTurn' })
+      ctx.extraTurn = eff.value || 1
       return null
     case "SPECIAL_SWAP_CHIP":
       plantMod(ctx.mover, { step: STEP.DICE_ROLL, kind: 'swapChip', n: eff.value, from: ctx.mv.name, notice: 'swapChip' })

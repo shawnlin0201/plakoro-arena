@@ -1,5 +1,6 @@
 <script setup>
 import { modOf, modSum, STEP } from '../game/turnMods'
+import { EVOLVE_FACE, isEvolutionMove } from '../game/evolution'
 import { computed, defineAsyncComponent, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { typeBgColor } from '../data/constants'
@@ -9,6 +10,7 @@ import { FACE_KEYS, faceTypes } from '../game/diceParts'
 import { canPayCost } from '../game/energyPayment'
 import { asset } from '../data/assetPath'
 import ChipIcon from './dice/ChipIcon.vue'
+import EvolveFaceIcon from './EvolveFaceIcon.vue'
 
 // Same treatment as the price-log chart and the 3D dice tray elsewhere: Three.js/cannon-es
 // only get downloaded when a turn actually needs the character-die throw (online mode).
@@ -25,7 +27,19 @@ const p = computed(() => state.players[state.turnPlayer])
 const opp = computed(() => state.players[battle.opponentKey(state.turnPlayer)])
 const dmgInfo = computed(() => battle.computeDisplayDamage(mv.value, p.value, opp.value))
 const isFirstTurn = computed(() => state.turnCount === 0)
-const energyCount = computed(() => Math.max(0, (isFirstTurn.value ? 2 : 3) + modSum(p.value, STEP.DICE_ROLL, 'diceCount')))
+
+// 「進化チャンス！」要多擲一顆進化骰，而且只擲那顆跟角色骰 —— 卡面寫明是這兩顆同時擲。
+//
+// 這個值每一次擲骰都要跟 buildThrowFaces 的結果一致，不然讀骰子會錯位（見 onDiceRolled）。
+// 綁在同一個 computed 上，兩邊不會各自判斷。
+const withEvolveDie = computed(() => !!mv.value && isEvolutionMove(mv.value.id))
+
+// 進化卡不用能量，桌上也就不該有能量骰。擲了也沒有人會去讀那幾顆 —— 只是在桌上多放
+// 三顆沒有意義的骰子，還讓人以為這一招要付費用。
+const energyCount = computed(() => {
+  if (withEvolveDie.value) return 0
+  return Math.max(0, (isFirstTurn.value ? 2 : 3) + modSum(p.value, STEP.DICE_ROLL, 'diceCount'))
+})
 const hasChara = computed(() => mv.value.chara && mv.value.chara.length > 0 && !modOf(p.value, STEP.DICE_ROLL, 'charaDieBlocked'))
 
 // Online only: whoever's turn it is throws their own configured energy dice (see
@@ -42,6 +56,25 @@ const isMyTurn = computed(() => !online.myKey.value || online.myKey.value === st
 // 能不能重擲、「成功／失敗」是程式判的還是人自己報的。真骰模式下 app 什麼都不知道，
 // 所以兩邊都開著讓人自己點；虛擬骰模式下結果已經確定，再讓人選就是允許謊報。
 const appRollsDice = computed(() => battle.appRollsDice())
+
+// --- 進化骰 ---------------------------------------------------------------
+//
+// 進化卡沒有傷害，所以「出招成功」那一欄印 0 是沒有意義的 —— 這一擲真正的結果是進化
+// 成功還是失敗。那個數字的位置改印結果。
+//
+// 結果從哪裡來，兩種模式不一樣：虛擬骰是跟角色骰同一次擲出來的，實體骰 app 看不到桌上
+// 的骰子，要玩家自己回報（下面那兩顆按鈕）。
+const evolveFace = computed(() => state.evolveDieFace)
+const evolveAnswered = computed(() => !!evolveFace.value)
+const evolveLabel = computed(() =>
+  !evolveAnswered.value ? '' : t(evolveFace.value === EVOLVE_FACE.hit ? 'dice.evolveHit' : 'dice.evolveMiss'))
+
+// 實體骰才給點。虛擬骰那一面是擲出來的，再讓人改就是允許謊報。
+const canReportEvolve = computed(() => withEvolveDie.value && !appRollsDice.value)
+function reportEvolve(face) {
+  if (!canReportEvolve.value) return
+  battle.setEvolveDieFace(face)
+}
 
 const needsThrow = computed(() => appRollsDice.value && !state.charaDieFace)
 const rolling = ref(false)
@@ -112,7 +145,10 @@ watch(() => state.phase, phase => { if (phase === 'diceRoll') dropped.value = []
 
 const configuredCount = computed(() => (p.value.energyDice || []).length || 3)
 // How many have to sit out. Only ever positive when diceMod is negative.
-const mustDrop = computed(() => Math.max(0, configuredCount.value - energyCount.value))
+// 這一招一顆能量骰都不擲的話，不是「少擲幾顆」而是根本不用 —— 不該停下來問玩家要留
+// 下哪幾顆（問了也選不完，確定鍵會永遠按不下去）。
+const mustDrop = computed(() =>
+  energyCount.value === 0 ? 0 : Math.max(0, configuredCount.value - energyCount.value))
 const choosingDice = computed(() => mustDrop.value > 0 && dropped.value.length < mustDrop.value)
 
 function toggleDropped(i) {
@@ -130,11 +166,13 @@ function diceForThrow(energyDiceConfig) {
 }
 
 async function buildThrowFaces(energyDiceConfig) {
-  const { buildCharaDieFaces, buildEnergyDieFaces } = await import('../game/diceTextures')
+  const { buildCharaDieFaces, buildEnergyDieFaces, buildEvolveDieFaces } = await import('../game/diceTextures')
   const rollDice = diceForThrow(energyDiceConfig)
   const energyFaces = await Promise.all(rollDice.map(buildEnergyDieFaces))
   const charaFaces = await buildCharaDieFaces()
-  return { rollDice, faces: [...energyFaces, charaFaces] }
+  const faces = [...energyFaces, charaFaces]
+  if (withEvolveDie.value) faces.push(await buildEvolveDieFaces())
+  return { rollDice, faces }
 }
 
 let lastRollDice = []
@@ -162,19 +200,22 @@ function onDiceRolled(results, transforms) {
   // An energy reroll throws a subset with no character die in it, so none of the reading
   // below applies — the watcher that started it splices the result back in itself.
   if (rerollingEnergy.value) return
-  const charaFace = results[results.length - 1]
+  // 進化骰排在最後，所以角色骰的位置要跟著讓一格。
+  const evolveFace = withEvolveDie.value ? results[results.length - 1] : null
+  const charaFace = results[results.length - (withEvolveDie.value ? 2 : 1)]
   // A reroll threw one die, so there is no energy in `results` to read — and none to re-read:
   // keep what the original throw produced, including its cost verdict.
   if (rerollingChara.value) {
     rerollingChara.value = false
-    battle.setDiceRollResult(charaFace, state.energyRolledTypes, state.energySuccess, transforms)
+    // 重擲的是角色骰，進化骰留在桌上不動 —— 沿用這一回合已經擲出的那一面。
+    battle.setDiceRollResult(charaFace, state.energyRolledTypes, state.energySuccess, transforms, null, state.evolveDieFace)
     return
   }
-  const energyResults = results.slice(0, -1)
+  const energyResults = results.slice(0, withEvolveDie.value ? -2 : -1)
   const perDie = energyResults.map((faceKey, i) => faceTypes(lastRollDice[i], faceKey))
   const rolledTypes = perDie.flat()
   const success = canPayCost(rolledTypes, mv.value.cost)
-  battle.setDiceRollResult(charaFace, rolledTypes, success, transforms, perDie)
+  battle.setDiceRollResult(charaFace, rolledTypes, success, transforms, perDie, evolveFace)
 }
 
 // --- ほりかえす / ジュエルフラッシュ: the opponent names dice, this side rethrows them -----
@@ -294,8 +335,17 @@ const successDmgClass = computed(() => {
 // Online only: whether the actual rolled energy types can pay this move's cost (see
 // onDiceRolled()) — null before the throw, so these stay permissive until then (the whole
 // button row is hidden behind needsThrow at that point anyway).
-const canSucceed = computed(() => !appRollsDice.value || state.energySuccess !== false)
-const canFail = computed(() => !appRollsDice.value || state.energySuccess !== true)
+const canSucceed = computed(() => {
+  // 進化卡要先知道進化骰停在哪一面才能結算 —— 效果佇列讀的就是那一面（SPECIAL_EVOLVE）。
+  // 實體骰模式下沒回報就結算，等於一律當成失敗。
+  if (withEvolveDie.value && !evolveAnswered.value) return false
+  return !appRollsDice.value || state.energySuccess !== false
+})
+// 進化卡不用能量，所以它永遠付得起 —— 「能量不足出招失敗」對它不存在。
+const canFail = computed(() => {
+  if (withEvolveDie.value) return false
+  return !appRollsDice.value || state.energySuccess !== true
+})
 
 // A pinned character die (FIX_CHARADICE_*) leaves only the rows covering the pinned
 // orientations selectable, unlike charaDiceBlocked which disables the lot.
@@ -419,8 +469,10 @@ function goBack() {
       <div class="dr-roll-line">
         <template v-if="hasChara">
           <div class="dr-inline-icon big"><img :src="asset('image/ICON/キャラコロ.png')" class="img-icon" alt="キャラコロ"></div>
-          <span v-if="energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
+          <!-- 進化卡要擲的是這兩顆。沒畫出來的話，桌上只看到角色骰，人會忘記進化骰也要丟。 -->
+          <span v-if="withEvolveDie || energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
         </template>
+        <div v-if="withEvolveDie" class="dr-inline-icon big"><img :src="asset('image/ICON/進化.png')" class="img-icon" alt="進化"></div>
         <div v-if="energyCount > 0" class="dr-energy-icons one-row">
           <div v-for="(num, i) in energyIcons" :key="i" class="dr-inline-icon big"><img :src="asset(`image/ICON/エネコロ${num}.png`)" class="img-icon" alt="エネコロ"></div>
         </div>
@@ -436,7 +488,8 @@ function goBack() {
               <div class="dr-type-icon"><img :src="asset(`image/ICON/${mv.type}.png`)" class="img-icon" :alt="mv.type"></div>
               <div class="dr-chara-btn-text">{{ t('dice.successOnly') }}</div>
             </div>
-            <div class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
+            <div v-if="withEvolveDie" class="dr-evolve-outcome" :class="{ hit: evolveFace === '進化' }">{{ evolveLabel || '—' }}</div>
+            <div v-else class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
           </div>
           <div
             v-for="(ce, i) in mv.chara"
@@ -459,6 +512,7 @@ function goBack() {
               <div class="dr-opponent-result-icons">
                 <div v-for="(ty, i) in state.energyRolledTypes" :key="i" class="dr-inline-icon half"><img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty"></div>
                 <div class="dr-inline-icon half"><img :src="asset(`image/ICON/${state.charaDieFace}.png`)" class="img-icon" :alt="state.charaDieFace"></div>
+                <EvolveFaceIcon v-if="state.evolveDieFace" :face="state.evolveDieFace" />
               </div>
               <span>{{ t('dice.opponentRolled') }}</span>
             </template>
@@ -491,8 +545,10 @@ function goBack() {
         </div>
         <template v-if="hasChara">
           <div class="dr-inline-icon big"><img :src="asset('image/ICON/キャラコロ.png')" class="img-icon" alt="キャラコロ"></div>
-          <span v-if="energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
+          <!-- 進化卡要擲的是這兩顆。沒畫出來的話，桌上只看到角色骰，人會忘記進化骰也要丟。 -->
+          <span v-if="withEvolveDie || energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
         </template>
+        <div v-if="withEvolveDie" class="dr-inline-icon big"><img :src="asset('image/ICON/進化.png')" class="img-icon" alt="進化"></div>
         <div v-if="energyCount > 0" class="dr-energy-icons one-row">
           <div v-for="(num, i) in energyIcons" :key="i" class="dr-inline-icon big"><img :src="asset(`image/ICON/エネコロ${num}.png`)" class="img-icon" alt="エネコロ"></div>
         </div>
@@ -536,6 +592,7 @@ function goBack() {
         <div class="dr-opponent-result-icons">
           <div v-for="(ty, i) in state.energyRolledTypes" :key="i" class="dr-inline-icon half"><img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty"></div>
           <div v-if="hasChara" class="dr-inline-icon half"><img :src="asset(`image/ICON/${state.charaDieFace}.png`)" class="img-icon" :alt="state.charaDieFace"></div>
+          <EvolveFaceIcon v-if="state.evolveDieFace" :face="state.evolveDieFace" />
         </div>
         <div class="dr-result-ack-label" :class="state.energySuccess ? 'succ' : 'fail'">{{ state.energySuccess ? t('common.success') : t('common.fail') }}</div>
         <!-- Offered before the confirm, because taking it means this result is being thrown
@@ -554,12 +611,27 @@ function goBack() {
       <div class="dr-success-col" :style="{ background: typeBgColor(mv.type) }">
         <div class="dr-col-header dr-header-success">{{ t('dice.moveSuccess') }} <span class="arrow">▶</span> <span class="hl">{{ t('dice.charaDiceCheck') }}</span></div>
         <div class="dr-btn-list">
+          <!-- 實體骰模式：桌上那顆進化骰 app 看不到，要玩家自己回報。角色骰是另一回事
+               （底下那幾列），所以這裡是獨立的一步，不是選項之一。 -->
+          <div v-if="canReportEvolve" class="dr-evolve-ask">
+            <div class="dr-evolve-ask-label">{{ t('dice.evolveAsk') }}</div>
+            <div class="dr-evolve-ask-btns">
+              <button
+                v-for="face in ['進化', '空白']"
+                :key="face"
+                class="dr-evolve-ask-btn"
+                :class="{ on: evolveFace === face, hit: face === '進化' }"
+                @click="reportEvolve(face)"
+              >{{ t(face === '進化' ? 'dice.evolveHit' : 'dice.evolveMiss') }}</button>
+            </div>
+          </div>
           <button class="dr-success-only-btn" :disabled="successOnlyDisabled" :class="{ 'success-disabled': successOnlyDisabled }" @click="pickSuccessOnly">
             <div class="dr-success-only-left">
               <div class="dr-type-icon"><img :src="asset(`image/ICON/${mv.type}.png`)" class="img-icon" :alt="mv.type"></div>
               <div class="dr-chara-btn-text">{{ t('dice.successOnly') }}</div>
             </div>
-            <div class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
+            <div v-if="withEvolveDie" class="dr-evolve-outcome" :class="{ hit: evolveFace === '進化' }">{{ evolveLabel || '—' }}</div>
+            <div v-else class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
           </button>
           <button
             v-for="(ce, i) in mv.chara"

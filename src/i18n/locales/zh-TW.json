@@ -68,7 +68,8 @@
     },
     "empty": "沒有可選擇的寶可夢，請確認資料庫中已登錄角色資料。",
     "weaknessShort": "弱點",
-    "comingSoon": "即將推出"
+    "comingSoon": "即將推出",
+    "evolveOnly": "靠進化登場"
   },
   "diceMode": {
     "title": "這場要用哪種骰子？",
@@ -89,6 +90,8 @@
   "moveSelect": {
     "title": "為{name}選擇4個招式",
     "confirm": "以所選招式確定",
+    "evolveStage": "進化後要用的四招",
+    "evolveNext": "接著選進化後的招式",
     "opponentThinking": "對方選擇招式中…",
     "notice": {
       "rerollCharaSelf": "「{from}」：這回合你的角色骰可以重擲 {n} 次。",
@@ -119,7 +122,10 @@
     "rerollWaiting": "等待對手選擇要重擲的骰子…",
     "rerollThrowTitle": "對手指定你重擲這 {n} 顆能量骰",
     "dropPickTitle": "這回合少擲 {n} 顆，選擇不擲哪幾顆",
-    "dropMark": "不擲"
+    "dropMark": "不擲",
+    "evolveAsk": "進化骰出了哪一面？",
+    "evolveHit": "進化成功",
+    "evolveMiss": "進化失敗"
   },
   "effectPrompt": {
     "diceRollLabel": "{n}個",

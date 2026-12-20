@@ -68,7 +68,8 @@
     },
     "empty": "選択できるポケモンがありません。データベースにキャラクターが登録されているかご確認ください。",
     "weaknessShort": "弱点",
-    "comingSoon": "近日公開"
+    "comingSoon": "近日公開",
+    "evolveOnly": "進化で登場"
   },
   "diceMode": {
     "title": "この対戦で使うサイコロは？",
@@ -89,6 +90,8 @@
   "moveSelect": {
     "title": "{name} のワザを4つ選択",
     "confirm": "選択したワザで確定",
+    "evolveStage": "進化後に使うワザ4つ",
+    "evolveNext": "続けて進化後のワザを選ぶ",
     "opponentThinking": "相手がワザを選択中…",
     "notice": {
       "rerollCharaSelf": "「{from}」：この番、キャラコロを {n} 回振りなおせる。",
@@ -119,7 +122,10 @@
     "rerollWaiting": "相手が振りなおすエネコロを選んでいます…",
     "rerollThrowTitle": "相手に指定された {n} 個のエネコロを振りなおす",
     "dropPickTitle": "この番は {n} 個少ない — 振らないエネコロを選ぶ",
-    "dropMark": "振らない"
+    "dropMark": "振らない",
+    "evolveAsk": "進化サイコロの出目は？",
+    "evolveHit": "進化成功",
+    "evolveMiss": "進化失敗"
   },
   "effectPrompt": {
     "diceRollLabel": "{n}個",

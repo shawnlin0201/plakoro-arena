@@ -142,3 +142,26 @@ export async function buildCharaDieFaces() {
   const canvases = await Promise.all(order.map(type => buildSingleFaceTexture(type, { tintFromIcon: false })))
   return { canvases, faceByAxis: order }
 }
+
+/**
+ * 進化骰。四面進化、兩面空白 —— 面的組成在 game/evolution.js，這裡只負責畫。
+ *
+ * 進化面跟角色骰同一種畫法（白底黑線稿，沒有彩色底板）。空白面就是白底加邊框，沒有
+ * 圖示要畫 —— 盒裡那兩片空白晶片就是這樣。
+ */
+export async function buildEvolveDieFaces() {
+  const { EVOLVE_DIE_FACES, EVOLVE_FACE } = await import('./evolution')
+  const canvases = await Promise.all(EVOLVE_DIE_FACES.map(face =>
+    face === EVOLVE_FACE.hit
+      ? buildSingleFaceTexture(face, { tintFromIcon: false })
+      : buildBlankFaceTexture()))
+  return { canvases, faceByAxis: [...EVOLVE_DIE_FACES] }
+}
+
+function buildBlankFaceTexture() {
+  const canvas = makeCanvas()
+  const ctx = canvas.getContext('2d')
+  fillBackground(ctx, '#FFFFFF')
+  drawBorder(ctx)
+  return canvas
+}

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject } from 'vue'
+import EvolveFaceIcon from './EvolveFaceIcon.vue'
 import { useI18n } from 'vue-i18n'
 import { typeBgColor } from '../data/constants'
 import { asset } from '../data/assetPath'
@@ -28,6 +29,7 @@ const isReceiver = computed(() => !online.myKey.value || online.myKey.value === 
       <div v-if="state.charaDieFace" class="dr-opponent-result-icons">
         <div v-for="(ty, i) in state.energyRolledTypes" :key="i" class="dr-inline-icon half"><img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty"></div>
         <div class="dr-inline-icon half"><img :src="asset(`image/ICON/${state.charaDieFace}.png`)" class="img-icon" :alt="state.charaDieFace"></div>
+        <EvolveFaceIcon v-if="state.evolveDieFace" :face="state.evolveDieFace" />
       </div>
     </div>
     <button v-if="isReceiver" class="btn wide" style="max-width:16rem;" @click="battle.confirmTurnResult()">{{ t('common.confirm') }}</button>

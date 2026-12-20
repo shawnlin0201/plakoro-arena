@@ -1,8 +1,9 @@
-import { clearMods, modOf, modSum, STEP } from '../game/turnMods'
+import { clearMods, modOf, modSum, plantMod, STEP } from '../game/turnMods'
 import { reactive } from 'vue'
 import { loadMoveHistory, saveMoveHistoryForChar } from '../data/moveHistory'
 import { computeDisplayDamage as computeDisplayDamagePure, isCharaColorConditionMet } from '../game/damage'
 import { advanceEffectQueue, multiRollStart } from '../game/effectQueue'
+import { EVOLVE_FACE, advanceStage, evolutionTargetOf, isEvolutionMove } from '../game/evolution'
 
 // Set by useOnlineRoom on host()/join()/leave(). Lets the handful of effect hooks below tell
 // "real synced dice are available" (online) from "nothing to read but a self-report" (hotseat/
@@ -25,6 +26,13 @@ function newPlayer() {
   return {
     character: null,
     moveIds: [],
+    // 進化線的每一階，各自帶著那一階要用的四招：[{ char, moveIds }, …]，第 0 階是開場
+    // 的型態。全部在選角時就決定好 —— 進化發生在對手等著的時候，那不是停下來挑牌的時機。
+    //
+    // `character` / `moveIds` 仍然是「現在這一階」，整個引擎照舊讀它們；進化只是把
+    // stageIndex 往前推一格，再把這兩欄換成那一階的內容。
+    loadout: [],
+    stageIndex: 0,
     locked: false,
     hp: 0,
     maxHp: 0,
@@ -91,6 +99,9 @@ function freshState() {
     // Online only: this turn's 3D dice-throw result (see DiceOverlay.vue / clearDiceRoll()),
     // reset whenever a fresh dice-roll phase begins.
     charaDieFace: null,
+    // 「進化チャンス！」才會有：這一擲進化骰停在哪一面（'進化' / '空白'）。
+    // 跟角色骰同一次擲骰讀出來的 —— 卡面寫明兩顆同時擲。
+    evolveDieFace: null,
     energyRolledTypes: null,
     // The same roll, kept per die instead of flattened: [['みず'], ['みず','あく'], []]. The
     // flat list above cannot be unpicked, because a dual-chip face contributes two types from
@@ -120,7 +131,23 @@ function freshState() {
 
 const state = reactive(freshState())
 
-export function useBattleState(movesRef) {
+export function useBattleState(movesRef, charactersRef = null) {
+  /**
+   * 這組四招裡若帶了進化卡，回傳進化後的那一隻；沒帶就回 null。
+   *
+   * 進化後的型態不在選角清單裡（見 game/evolution.js），所以只能從完整名冊查 ——
+   * 用 battleReady 過濾過的清單找不到它們。
+   */
+  function evolvedFormOf(moveIds) {
+    const all = charactersRef && charactersRef.value
+    if (!all) return null
+    for (const mid of moveIds) {
+      const targetId = evolutionTargetOf(mid)
+      if (targetId) return all.find(c => c.id === targetId) || null
+    }
+    return null
+  }
+
   function opponentKey(k) {
     return k === "A" ? "B" : "A"
   }
@@ -167,13 +194,10 @@ export function useBattleState(movesRef) {
     state.modals[key] = { type: "char", playerKey: key, tempChar: null }
   }
 
+  // 從第一階開始問。帶了進化卡的話，confirmCharacterMoves 會接著問下一階。
+  // 舊存檔可能記著一張後來被收起來的卡，那份紀錄要整組作廢而不是帶進場 —— 見 presetFor。
   function openMoveSelect(key, char) {
-    const hist = loadMoveHistory()
-    const saved = hist[char.id]
-    // battleMoves：舊存檔可能記著一張後來被收起來的卡，那份紀錄要整組作廢而不是帶進場。
-    const validSaved = Array.isArray(saved) && saved.length === 4 &&
-      saved.every(mid => (char.battleMoves || char.moves).includes(mid))
-    state.modals[key] = { type: "move", playerKey: key, tempChar: char, tempMoves: validSaved ? [...saved] : [] }
+    state.modals[key] = { type: "move", playerKey: key, tempChar: char, tempMoves: presetFor(char), stages: [] }
   }
 
   function closeModal(key) {
@@ -190,17 +214,49 @@ export function useBattleState(movesRef) {
     }
   }
 
+  /**
+   * 這一階選完了。
+   *
+   * 帶了進化卡就不會結束 —— 畫面接著問下一階的四招，一路問到沒有進化卡為止。進化後
+   * 換上的就是這裡選好的那一組，對戰中不會再停下來挑牌。
+   */
   function confirmCharacterMoves(key) {
     const m = state.modals[key]
     if (!m || m.tempMoves.length !== 4) return
-    const p = combatant(key)
-    p.character = m.tempChar
-    p.moveIds = m.tempMoves
-    p.locked = true
-    p.hp = m.tempChar.hp
-    p.maxHp = m.tempChar.hp
+    const stages = [...(m.stages || []), { char: m.tempChar, moveIds: [...m.tempMoves] }]
     saveMoveHistoryForChar(m.tempChar.id, m.tempMoves)
+
+    const next = evolvedFormOf(m.tempMoves)
+    // 同一隻不會在鏈裡出現兩次。資料上不該發生（見 evolution.test.js），但真的繞回來的
+    // 話這裡會無限問下去，所以擋在這裡而不是相信資料。
+    if (next && !stages.some(st => st.char.id === next.id)) {
+      state.modals[key] = { type: "move", playerKey: key, tempChar: next, tempMoves: presetFor(next), stages }
+      return
+    }
+
+    const first = stages[0]
+    const p = combatant(key)
+    p.loadout = stages
+    p.stageIndex = 0
+    p.character = first.char
+    p.moveIds = [...first.moveIds]
+    p.locked = true
+    p.hp = first.char.hp
+    p.maxHp = first.char.hp
     state.modals[key] = null
+  }
+
+  /**
+   * 進到某一階時先勾好的四招：記得上次帶的就用上次的，否則整池剛好四張就全勾。
+   *
+   * 全勾不是替玩家決定 —— リザード 一共就四張卡，那一階沒有別的組合。讓人從零點四下
+   * 才能按確定，是在要求他重現唯一解。
+   */
+  function presetFor(char) {
+    const pool = char.battleMoves || char.moves
+    const saved = loadMoveHistory()[char.id]
+    if (Array.isArray(saved) && saved.length === 4 && saved.every(mid => pool.includes(mid))) return [...saved]
+    return pool.length === 4 ? [...pool] : []
   }
 
   function onCardTap(key) {
@@ -268,6 +324,7 @@ export function useBattleState(movesRef) {
 
   function clearDiceRoll() {
     state.charaDieFace = null
+    state.evolveDieFace = null
     state.energyRolledTypes = null
     state.energyDieTypes = null
     state.energySuccess = null
@@ -293,12 +350,25 @@ export function useBattleState(movesRef) {
   // is the real cost check (canPayCost against those types); `transforms` is each die's exact
   // final position/quaternion from that physics run, broadcast so the opponent's canvas can
   // replay the identical result instead of guessing.
-  function setDiceRollResult(charaDieFace, energyRolledTypes, energySuccess, transforms, energyDieTypes = null) {
+  /**
+   * 實體骰模式下，玩家回報自己那顆進化骰停在哪一面。
+   *
+   * 虛擬骰不用這個 —— 那一面是擲出來的，跟角色骰同一次讀進 state（見 DiceOverlay）。
+   * 實體骰模式下 app 看不到桌上的骰子，這是它唯一的來源。
+   */
+  function setEvolveDieFace(face) {
+    state.evolveDieFace = face === EVOLVE_FACE.hit ? EVOLVE_FACE.hit : EVOLVE_FACE.miss
+  }
+
+  function setDiceRollResult(charaDieFace, energyRolledTypes, energySuccess, transforms, energyDieTypes = null, evolveDieFace = null) {
     state.charaDieFace = charaDieFace
     state.energyRolledTypes = energyRolledTypes
     state.energySuccess = energySuccess
     state.diceTransforms = transforms
     if (energyDieTypes) state.energyDieTypes = energyDieTypes
+    // 只有這一擲真的有進化骰時才寫。角色骰重擲時呼叫端會把原本那一面原樣帶回來 ——
+    // 進化骰沒有被重擲，它還躺在桌上。
+    state.evolveDieFace = evolveDieFace
 
     // Somebody made this player's dice rerollable (ほりかえす / ジュエルフラッシュ). Hand the
     // choice of which ones to the player who cast it, before this roll is allowed to settle.
@@ -385,6 +455,9 @@ export function useBattleState(movesRef) {
       : null
     state.effectCtx = {
       moverKey, oppKey, moveId: mv.id, ceIndex,
+      // 這一擲進化骰的結果。效果佇列不自己擲骰 —— 擲骰是玩家的動作，引擎讀的是桌上
+      // 已經停好的那一面。
+      evolveFace: state.evolveDieFace,
       queue, cursor: 0,
       dmgToOpp: result.dmgInfo.raw, dmgToSelf: 0,
       multi: multi ? multi.multi : null,
@@ -425,7 +498,11 @@ export function useBattleState(movesRef) {
     Object.assign(state.effectCtx, {
       cursor: ctx.cursor, dmgToOpp: ctx.dmgToOpp, dmgToSelf: ctx.dmgToSelf,
       // Multi-throw effects keep a tally here between throws; plain data, so it survives.
-      multi: ctx.multi || null
+      multi: ctx.multi || null,
+      // 「進化チャンス！」的兩個結果。跟上面一樣是純資料，所以重新整理之後還在 ——
+      // 回合要不要交出去是在傷害結算完才決定的（見 finishSelf），中間可能停下來問話。
+      extraTurn: ctx.extraTurn || 0,
+      evolved: !!ctx.evolved
     })
     if (ask) {
       presentAsk(ask, ctx)
@@ -649,6 +726,18 @@ export function useBattleState(movesRef) {
     setTimeout(cb, 1000)
   }
 
+  /**
+   * 多出來的那一回合不能再選進化卡。
+   *
+   * 「上一招用過的不能再用」本來就會擋掉剛剛那一張，但進化成功之後手上換成下一階的
+   * 四招，裡面那張進化卡是另一個 id —— 擋不到。所以這裡擋的是「手上所有的進化卡」，
+   * 不是「剛剛那一張」。不擋的話站立連出就能一路進化到底。
+   */
+  function banEvolutionMovesFor(p, from) {
+    const ids = (p.moveIds || []).filter(isEvolutionMove)
+    if (ids.length) plantMod(p, { step: STEP.MOVE_SELECT, kind: 'banMoves', ids, from })
+  }
+
   function handOffTurn(oppKey) {
     state.turnPlayer = oppKey
     state.turnCount++
@@ -747,6 +836,19 @@ export function useBattleState(movesRef) {
         // through a summary of the damage + dice result — otherwise the screen can flip to their
         // move-select before they've had a chance to see what happened (see
         // showTurnResultConfirm() below and TurnResultOverlay.vue).
+        // 角色骰站立 → 不交出回合，同一個人再來一次。
+        //
+        // 交給 handOffTurn 而不是只改 turnPlayer：回合數、選招階段、出場動畫都在那裡，
+        // 繞過它就會少掉其中幾樣，而少掉哪一樣要等現場才看得出來。
+        if (ctx.extraTurn) {
+          banEvolutionMovesFor(mover, mv.name)
+          if (onlineModeActive) {
+            showTurnResultConfirm(moverKey, mv, dmgToOpp)
+            return
+          }
+          handOffTurn(moverKey)
+          return
+        }
         if (onlineModeActive) {
           showTurnResultConfirm(oppKey, mv, dmgToOpp)
           return
@@ -825,6 +927,7 @@ export function useBattleState(movesRef) {
     startBattle,
     setReadyForFirst,
     setEnergyDice,
+    setEvolveDieFace,
     pickMove,
     backToMoveSelect,
     setDiceRollResult,

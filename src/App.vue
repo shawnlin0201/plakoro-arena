@@ -66,7 +66,7 @@ const PriceLogApp = defineAsyncComponent(() => import('./components/pricelog/Pri
 
 const { t } = useI18n()
 const characterData = useCharacterData()
-const battle = useBattleState(characterData.moves)
+const battle = useBattleState(characterData.moves, characterData.characters)
 const online = useOnlineRoom(battle)
 provide('battle', online.battle)
 provide('characterData', characterData)
