@@ -1,11 +1,7 @@
 <script setup>
-import { modOf, modSum, STEP } from '../game/turnMods'
-import { EVOLVE_FACE, isEvolutionMove } from '../game/evolution'
-import { computed, defineAsyncComponent, inject, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { typeBgColor } from '../data/constants'
-import { isCharaColorConditionMet } from '../game/damage'
-import { charaDiceOrientationAllowed } from '../game/effectQueue'
+import { useDiceTurn } from '../composables/useDiceTurn'
 import { FACE_KEYS, faceTypes } from '../game/diceParts'
 import { canPayCost } from '../game/energyPayment'
 import { asset } from '../data/assetPath'
@@ -16,65 +12,18 @@ import EvolveFaceIcon from './EvolveFaceIcon.vue'
 // only get downloaded when a turn actually needs the character-die throw (online mode).
 const DiceRoll3DCanvas = defineAsyncComponent(() => import('./dice/DiceRoll3DCanvas.vue'))
 
-const battle = inject('battle')
-const online = inject('online')
-const { moves } = inject('characterData')
-const { t } = useI18n()
-const state = battle.state
-
-const mv = computed(() => moves.value[state.selectedMove])
-const p = computed(() => state.players[state.turnPlayer])
-const opp = computed(() => state.players[battle.opponentKey(state.turnPlayer)])
-const dmgInfo = computed(() => battle.computeDisplayDamage(mv.value, p.value, opp.value))
-const isFirstTurn = computed(() => state.turnCount === 0)
-
-// 「進化チャンス！」要多擲一顆進化骰，而且只擲那顆跟角色骰 —— 卡面寫明是這兩顆同時擲。
-//
-// 這個值每一次擲骰都要跟 buildThrowFaces 的結果一致，不然讀骰子會錯位（見 onDiceRolled）。
-// 綁在同一個 computed 上，兩邊不會各自判斷。
-const withEvolveDie = computed(() => !!mv.value && isEvolutionMove(mv.value.id))
-
-// 進化卡不用能量，桌上也就不該有能量骰。擲了也沒有人會去讀那幾顆 —— 只是在桌上多放
-// 三顆沒有意義的骰子，還讓人以為這一招要付費用。
-const energyCount = computed(() => {
-  if (withEvolveDie.value) return 0
-  return Math.max(0, (isFirstTurn.value ? 2 : 3) + modSum(p.value, STEP.DICE_ROLL, 'diceCount'))
-})
-const hasChara = computed(() => mv.value.chara && mv.value.chara.length > 0 && !modOf(p.value, STEP.DICE_ROLL, 'charaDieBlocked'))
-
-// Online only: whoever's turn it is throws their own configured energy dice (see
-// EnergyDiceModal.vue) plus the (real, fixed 6-face) character die together in 3D. Both the
-// character-die face and whether the roll actually pays this move's cost are real physics
-// results now, not self-reported — see onDiceRolled(). The opponent never runs their own
-// physics: once state.diceTransforms syncs, their canvas replays the exact same final dice
-// pose (see playOpponentReplay()), so both screens show the identical result.
-const isMyTurn = computed(() => !online.myKey.value || online.myKey.value === state.turnPlayer)
-// 骰子歸誰擲。以前這裡問的是「在不在線上」，因為當時只有連線對戰會擲骰 —— 同機對戰
-// 加了虛擬骰之後那個等式就不成立了（見 useBattleState 的 diceMode）。
-//
-// 下面每一條都是同一個問題的不同面向：要不要顯示擲骰按鈕、擲完要不要先確認、角色骰
-// 能不能重擲、「成功／失敗」是程式判的還是人自己報的。真骰模式下 app 什麼都不知道，
-// 所以兩邊都開著讓人自己點；虛擬骰模式下結果已經確定，再讓人選就是允許謊報。
-const appRollsDice = computed(() => battle.appRollsDice())
-
-// --- 進化骰 ---------------------------------------------------------------
-//
-// 進化卡沒有傷害，所以「出招成功」那一欄印 0 是沒有意義的 —— 這一擲真正的結果是進化
-// 成功還是失敗。那個數字的位置改印結果。
-//
-// 結果從哪裡來，兩種模式不一樣：虛擬骰是跟角色骰同一次擲出來的，實體骰 app 看不到桌上
-// 的骰子，要玩家自己回報（下面那兩顆按鈕）。
-const evolveFace = computed(() => state.evolveDieFace)
-const evolveAnswered = computed(() => !!evolveFace.value)
-const evolveLabel = computed(() =>
-  !evolveAnswered.value ? '' : t(evolveFace.value === EVOLVE_FACE.hit ? 'dice.evolveHit' : 'dice.evolveMiss'))
-
-// 實體骰才給點。虛擬骰那一面是擲出來的，再讓人改就是允許謊報。
-const canReportEvolve = computed(() => withEvolveDie.value && !appRollsDice.value)
-function reportEvolve(face) {
-  if (!canReportEvolve.value) return
-  battle.setEvolveDieFace(face)
-}
+// 這一回合的擲骰規則（擲幾顆、哪幾列選得了、誰判成功失敗）全部來自 useDiceTurn ——
+// 3D 對戰桌用的是同一份。規則在兩個畫面各算一次的話，遲早會變成「某張卡的某個效果
+// 在其中一邊沒生效」。
+const {
+  battle, online, state, t,
+  mv, p, opp, dmgInfo, isFirstTurn, isMyTurn, appRollsDice,
+  withEvolveDie, evolveFace, evolveAnswered, evolveLabel, canReportEvolve, reportEvolve,
+  energyCount, hasChara, configuredCount, mustDrop, dropped, choosingDice, toggleDropped,
+  resetDropped, diceForThrow, rerollsLeft, canReroll,
+  canSucceed, canFail, charaAvailable, successOnlyDisabled, charaHighlighted,
+  pickSuccessOnly, pickChara, pickFail, goBack
+} = useDiceTurn()
 
 const needsThrow = computed(() => appRollsDice.value && !state.charaDieFace)
 const rolling = ref(false)
@@ -96,20 +45,10 @@ const awaitingAck = computed(() => appRollsDice.value && !!state.charaDieFace &&
 // that throws it again — a notice there would be telling the player to do something they have
 // no way to do.
 //
-// Counted down locally and not synced: the opponent's replay follows state.diceTransforms,
-// which a reroll overwrites like any other throw, so they see the final dice either way.
-const rerollsLeft = ref(0)
-// Declared before the watcher below, which clears it: `immediate: true` runs during setup, so
-// a `const` further down would still be in its temporal dead zone.
+// 重擲進行中（次數本身在 useDiceTurn）。宣告在下面那個 watcher 之前：immediate: true
+// 會在 setup 當下就跑，宣告在後面的 const 還在 TDZ 裡。
 const rerollingChara = ref(false)
-watch(() => state.phase, phase => {
-  if (phase !== 'diceRoll') return
-  const granted = modOf(p.value, STEP.DICE_ROLL, 'rerollCharaDie')
-  rerollsLeft.value = granted ? granted.n : 0
-  rerollingChara.value = false
-}, { immediate: true })
-
-const canReroll = computed(() => appRollsDice.value && !!state.charaDieFace && rerollsLeft.value > 0)
+watch(() => state.phase, phase => { if (phase === 'diceRoll') rerollingChara.value = false }, { immediate: true })
 
 // The CHARACTER die only. The card grants another throw of that one die, not of the whole
 // handful — the energy that was rolled stays rolled, and with it whether the move can be paid
@@ -137,33 +76,8 @@ function waitForCanvas(canvasRef) {
 
 // Which of the mover's configured energy dice get thrown this turn.
 //
-// Normally all of them (cycling if the count exceeds the three configured). When an effect has
-// taken dice away, the player says which ones to leave out — their three dice are usually
-// built differently, so "lose one" is a real decision and taking the first N made it for them.
-const dropped = ref([])
-watch(() => state.phase, phase => { if (phase === 'diceRoll') dropped.value = [] })
-
-const configuredCount = computed(() => (p.value.energyDice || []).length || 3)
-// How many have to sit out. Only ever positive when diceMod is negative.
-// 這一招一顆能量骰都不擲的話，不是「少擲幾顆」而是根本不用 —— 不該停下來問玩家要留
-// 下哪幾顆（問了也選不完，確定鍵會永遠按不下去）。
-const mustDrop = computed(() =>
-  energyCount.value === 0 ? 0 : Math.max(0, configuredCount.value - energyCount.value))
-const choosingDice = computed(() => mustDrop.value > 0 && dropped.value.length < mustDrop.value)
-
-function toggleDropped(i) {
-  const at = dropped.value.indexOf(i)
-  if (at >= 0) dropped.value.splice(at, 1)
-  else if (dropped.value.length < mustDrop.value) dropped.value.push(i)
-}
-
-function diceForThrow(energyDiceConfig) {
-  const kept = energyDiceConfig
-    .map((die, i) => ({ die, i }))
-    .filter(({ i }) => !dropped.value.includes(i))
-  if (!kept.length) return []
-  return Array.from({ length: energyCount.value }, (_, i) => kept[i % kept.length].die)
-}
+// 擲到一半被效果拿走骰子時，由玩家說哪幾顆不擲 —— 進新的一擲就重置。
+watch(() => state.phase, phase => { if (phase === 'diceRoll') resetDropped() })
 
 async function buildThrowFaces(energyDiceConfig) {
   const { buildCharaDieFaces, buildEnergyDieFaces, buildEvolveDieFaces } = await import('../game/diceTextures')
@@ -332,58 +246,6 @@ const successDmgClass = computed(() => {
   return m === 'weak' ? 'weak' : m === 'up' ? 'up' : m === 'down' ? 'down' : ''
 })
 
-// Online only: whether the actual rolled energy types can pay this move's cost (see
-// onDiceRolled()) — null before the throw, so these stay permissive until then (the whole
-// button row is hidden behind needsThrow at that point anyway).
-const canSucceed = computed(() => {
-  // 進化卡要先知道進化骰停在哪一面才能結算 —— 效果佇列讀的就是那一面（SPECIAL_EVOLVE）。
-  // 實體骰模式下沒回報就結算，等於一律當成失敗。
-  if (withEvolveDie.value && !evolveAnswered.value) return false
-  return !appRollsDice.value || state.energySuccess !== false
-})
-// 進化卡不用能量，所以它永遠付得起 —— 「能量不足出招失敗」對它不存在。
-const canFail = computed(() => {
-  if (withEvolveDie.value) return false
-  return !appRollsDice.value || state.energySuccess !== true
-})
-
-// A pinned character die (FIX_CHARADICE_*) leaves only the rows covering the pinned
-// orientations selectable, unlike charaDiceBlocked which disables the lot.
-function charaAvailable(ce) {
-  if (!hasChara.value || !charaDiceOrientationAllowed(ce.orientations, modOf(p.value, STEP.DICE_ROLL, 'fixCharaDie'))) return false
-  if (appRollsDice.value && state.charaDieFace && !ce.orientations.includes(state.charaDieFace)) return false
-  if (!canSucceed.value) return false
-  return true
-}
-
-// Online only: disabled either because the energy roll didn't pay the cost, or because the
-// character die landed on a face matching one of this move's chara conditions — physically
-// that effect must apply, so "success with no chara bonus" stops being a real outcome this turn.
-const successOnlyDisabled = computed(() => {
-  if (!canSucceed.value) return true
-  return appRollsDice.value && !!state.charaDieFace && (mv.value.chara || []).some(charaAvailable)
-})
-
-function charaHighlighted(ce) {
-  if (!charaAvailable(ce)) return false
-  return isCharaColorConditionMet(ce.type, p.value, opp.value)
-}
-
-function pickSuccessOnly() {
-  if (successOnlyDisabled.value) return
-  battle.resolveTurn({ kind: 'success', dmgInfo: dmgInfo.value })
-}
-function pickChara(ce) {
-  if (!charaAvailable(ce)) return
-  battle.resolveTurn({ kind: 'chara', ce, dmgInfo: dmgInfo.value })
-}
-function pickFail() {
-  if (!canFail.value) return
-  battle.resolveTurn({ kind: 'fail' })
-}
-function goBack() {
-  battle.backToMoveSelect()
-}
 </script>
 
 <template>
