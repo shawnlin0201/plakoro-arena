@@ -49,7 +49,8 @@
     "group": {
       "啟程套組": "past",
       "探險盒 01": "past",
-      "探險盒 02": "current"
+      "探險盒 02": "past",
+      "進化套組": "current"
     },
     "id": {
       "chara.STW10": "current",
