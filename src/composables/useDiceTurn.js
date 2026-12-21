@@ -16,6 +16,8 @@ import { modOf, modSum, STEP } from '../game/turnMods'
 import { EVOLVE_FACE, isEvolutionMove } from '../game/evolution'
 import { isCharaColorConditionMet } from '../game/damage'
 import { charaDiceOrientationAllowed } from '../game/effectQueue'
+import { moveRestriction } from '../game/moveRestriction'
+import { DICE_PHASES } from '../game/turnSteps'
 
 export function useDiceTurn() {
   const battle = inject('battle')
@@ -89,6 +91,28 @@ export function useDiceTurn() {
     return Array.from({ length: energyCount.value }, (_, i) => kept[i % kept.length].die)
   }
 
+  // ── 現在輪得到我動嗎 ────────────────────────────────────────────────────
+  //
+  // 兩個問題疊在一起，而且兩個都不是「現在是誰的回合」：
+  //   actorKey —— 這一步是誰的決定。多數時候就是回合的主人，但そそのかす 會把選招
+  //               交給對手，重擲則是「下指令的人挑、骰子的主人擲」，中途換人。
+  //   phase    —— 這一步是不是還開著。結算到一半、對手回合、勝利畫面，都不該還能出招。
+  //
+  // 放在這裡而不是各畫面各判一次：漏掉的那一邊不會壞掉給你看，它只是允許了一個
+  // 不該允許的動作，而那在對戰現場才會發現。
+  const amActor = computed(() => !online.myKey.value || online.myKey.value === state.actorKey)
+  /** 現在可以選招嗎。 */
+  const canPickMove = computed(() => state.phase === 'moveSelect' && amActor.value)
+  /** 現在可以結算這一擲嗎（擲骰與它的兩個重擲階段）。 */
+  const canResolveRoll = computed(() => DICE_PHASES.includes(state.phase) && amActor.value)
+
+  // ── 選招：哪幾張現在不能用 ──────────────────────────────────────────────
+  // 上一回合用過的、被效果封住的（含剛用過進化）。兩張皮共用同一份判斷，
+  // 不然同一張牌會在其中一邊打得出來、另一邊打不出來。
+  const moveBlockOf = mid => moveRestriction(p.value, mid)
+  // 對手指定我這一回合要出哪一招（そそのかす）。
+  const pickedByOpponent = computed(() => modOf(p.value, STEP.MOVE_SELECT, 'pickedByOpponent'))
+
   // ── 角色骰的重擲次數 ────────────────────────────────────────────────────
   // 由效果種下（rerollCharaDie）。在本機扣次數、不同步：對手的畫面跟著 diceTransforms
   // 重播，重擲跟任何一次擲骰一樣會覆蓋它，所以兩邊看到的都是最後那一擲。
@@ -156,6 +180,7 @@ export function useDiceTurn() {
     withEvolveDie, evolveFace, evolveAnswered, evolveLabel, canReportEvolve, reportEvolve,
     energyCount, hasChara, configuredCount, mustDrop, dropped, choosingDice, toggleDropped,
     resetDropped, diceForThrow, rerollsLeft, canReroll,
+    moveBlockOf, pickedByOpponent, amActor, canPickMove, canResolveRoll,
     canSucceed, canFail, charaAvailable, successOnlyDisabled, charaHighlighted,
     pickSuccessOnly, pickChara, pickFail, goBack
   }

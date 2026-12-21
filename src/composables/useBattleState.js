@@ -4,6 +4,7 @@ import { loadMoveHistory, saveMoveHistoryForChar } from '../data/moveHistory'
 import { computeDisplayDamage as computeDisplayDamagePure, isCharaColorConditionMet } from '../game/damage'
 import { advanceEffectQueue, multiRollStart } from '../game/effectQueue'
 import { EVOLVE_FACE, advanceStage, evolutionTargetOf, isEvolutionMove } from '../game/evolution'
+import { evolutionBanIds } from '../game/moveRestriction'
 
 // Set by useOnlineRoom on host()/join()/leave(). Lets the handful of effect hooks below tell
 // "real synced dice are available" (online) from "nothing to read but a self-report" (hotseat/
@@ -342,6 +343,10 @@ export function useBattleState(movesRef, charactersRef = null) {
   }
 
   function pickMove(mid) {
+    // 不在選招階段就不收。畫面各自擋過一次了，這裡再擋一次是因為它是唯一的入口 ——
+    // 新的對戰版面（3D 對戰桌）漏判的話，結算到一半被塞進一招新的，回合會整個錯亂，
+    // 而那是對戰現場才會發現的錯。
+    if (state.phase !== 'moveSelect') return
     state.selectedMove = mid
     clearDiceRoll()
     enterPhase("diceRoll")
@@ -737,14 +742,18 @@ export function useBattleState(movesRef, charactersRef = null) {
   }
 
   /**
-   * 多出來的那一回合不能再選進化卡。
+   * 用過進化卡的人，下一回合不能再用進化卡。
    *
-   * 「上一招用過的不能再用」本來就會擋掉剛剛那一張，但進化成功之後手上換成下一階的
-   * 四招，裡面那張進化卡是另一個 id —— 擋不到。所以這裡擋的是「手上所有的進化卡」，
-   * 不是「剛剛那一張」。不擋的話站立連出就能一路進化到底。
+   * 「上一招用過的不能再用」擋不到：進化成功之後手上換成下一階的四招，裡面那張進化卡
+   * 是另一個 id，比對 id 比不出來。所以擋的是「手上所有的進化卡」。
+   *
+   * 兩種情況都要擋，不是只有角色骰站立那一種：
+   *   站立多一回合 —— 不擋的話站立連出就能一路進化到底。
+   *   一般交手    —— 不擋的話對手打完一回合輪回來，又可以馬上再進化一次。
+   * 規則上這兩種是同一件事（剛用過進化），所以擋在同一個地方。
    */
   function banEvolutionMovesFor(p, from) {
-    const ids = (p.moveIds || []).filter(isEvolutionMove)
+    const ids = evolutionBanIds(p)
     if (ids.length) plantMod(p, { step: STEP.MOVE_SELECT, kind: 'banMoves', ids, from })
   }
 
@@ -850,8 +859,14 @@ export function useBattleState(movesRef, charactersRef = null) {
         //
         // 交給 handOffTurn 而不是只改 turnPlayer：回合數、選招階段、出場動畫都在那裡，
         // 繞過它就會少掉其中幾樣，而少掉哪一樣要等現場才看得出來。
+        // 用過進化卡就封住下一回合的進化 —— 進化成功換了手牌也一樣（見 banEvolutionMovesFor）。
+        // 擺在交棒之前：mover 的 moveSelect mods 在這一回合開頭就清掉了，現在種下去的
+        // 會留到他下一次出手。
+        // 讀 lastMoveId 不是 state.selectedMove：這一招是誰在 resolveTurn 開頭就記下來的，
+        // 而 selectedMove 會在交棒時被清掉 —— 之後有人把交棒往前挪一行就會靜靜地失效。
+        if (isEvolutionMove(mover.lastMoveId)) banEvolutionMovesFor(mover, mv.name)
+
         if (ctx.extraTurn) {
-          banEvolutionMovesFor(mover, mv.name)
           if (onlineModeActive) {
             showTurnResultConfirm(moverKey, mv, dmgToOpp)
             return

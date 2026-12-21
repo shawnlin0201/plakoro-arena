@@ -1,6 +1,6 @@
 <script setup>
-import { modOf, STEP } from '../game/turnMods'
 import { computed } from 'vue'
+import { moveRestriction } from '../game/moveRestriction'
 import { useI18n } from 'vue-i18n'
 import { computeDisplayDamage } from '../game/damage'
 import MoveCard from './MoveCard.vue'
@@ -17,16 +17,15 @@ const emit = defineEmits(['pick'])
 
 const rows = computed(() => props.player.moveIds.map(mid => {
   const mv = props.movesMap[mid]
-  const isLastUsed = mid === props.player.committedLastMoveId
-  const ban = modOf(props.player, STEP.MOVE_SELECT, 'banMoves')
-  const isBanned = !!(ban && ban.ids.includes(mid))
-  const disabled = isLastUsed || isBanned
+  // 哪幾張不能用是共用規則（game/moveRestriction）—— 3D 對戰桌問的是同一份。
+  const block = moveRestriction(props.player, mid)
+  const disabled = !!block
   const dmgInfo = computeDisplayDamage(mv, props.player, props.opponent, props.movesMap)
-  const disableBadge = disabled
-    ? (isBanned
-      ? { kind: 'bind', label: (ban && ban.from) || t('moveCard.unusable') }
+  const disableBadge = !block
+    ? null
+    : (block.reason === 'banned'
+      ? { kind: 'bind', label: block.from || t('moveCard.unusable') }
       : { kind: 'lastused', label: t('moveCard.usedLastTurn') })
-    : null
   return { mid, mv, disabled, dmgInfo, disableBadge }
 }))
 

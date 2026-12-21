@@ -10,6 +10,8 @@ import cards from '../data/cards.json'
 import { EVOLVES_INTO, EVOLVE_DIE_FACES, EVOLVE_FACE, advanceStage, evolutionTargetOf, isEvolvedOnly } from './evolution'
 import { advanceEffectQueue } from './effectQueue'
 import { productParts } from '../data/productParts'
+import { evolutionBanIds, moveRestriction } from './moveRestriction'
+import { STEP } from './turnMods'
 
 const CHARA_BY_ID = new Map(cards.chara.map(c => [String(c.id).trim(), c]))
 const EVO_MOVES = cards.waza.filter(w => w.waza_effect_type === 'SPECIAL_EVOLVE')
@@ -194,5 +196,38 @@ describe('進化卡在對戰中的兩個結果', () => {
     ctx.queue = [{ type: 'SPECIAL_EVOLVE', value: 30 }]
     advanceEffectQueue(ctx)
     expect(ctx.extraTurn).toBeUndefined()
+  })
+})
+
+describe('用過進化卡之後的封鎖', () => {
+  it('每一張進化卡都會被列進封鎖名單，不分階段', () => {
+    // 封的是「手上所有的進化卡」而不是剛剛那一張：進化成功後手牌換成下一階，
+    // 那一階的進化卡是另一個 id，比對 id 擋不到。
+    const chain = [...EVOLVES_INTO.keys()]
+    expect(chain.length).toBeGreaterThan(0)
+    for (const moveId of chain) {
+      const p = { moveIds: [moveId, 'STW01-001', 'STW01-002', 'STW01-003'] }
+      expect(evolutionBanIds(p)).toEqual([moveId])
+    }
+  })
+
+  it('手上沒有進化卡就不封任何東西', () => {
+    const p = { moveIds: ['STW01-001', 'STW01-002'] }
+    expect(evolutionBanIds(p)).toEqual([])
+  })
+
+  it('封鎖名單進了 banMoves 之後，moveRestriction 就擋得住那張卡', () => {
+    const moveId = [...EVOLVES_INTO.keys()][0]
+    const p = { moveIds: [moveId, 'STW01-001'], mods: [] }
+    expect(moveRestriction(p, moveId)).toBeNull()
+    p.mods.push({ step: STEP.MOVE_SELECT, kind: 'banMoves', ids: evolutionBanIds(p), from: '進化チャンス！' })
+    expect(moveRestriction(p, moveId)).toEqual({ reason: 'banned', from: '進化チャンス！' })
+    // 同一回合的其他招式不受影響。
+    expect(moveRestriction(p, 'STW01-001')).toBeNull()
+  })
+
+  it('上一回合用過的招式本來就擋得住（跟進化那條是兩回事）', () => {
+    const p = { moveIds: ['STW01-001'], committedLastMoveId: 'STW01-001' }
+    expect(moveRestriction(p, 'STW01-001')).toEqual({ reason: 'lastUsed' })
   })
 })
