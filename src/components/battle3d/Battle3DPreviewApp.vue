@@ -1192,11 +1192,12 @@ async function buildDice() {
   // 擲兩次然後自己決定要信哪一次。那個模式下流程是「放招式 → 直接回報結果」。
   if (props.live && !turn.appRollsDice.value) return
 
-  // live 用玩家自己組的那幾顆（EnergyDiceModal 配的）；預覽固定三顆一樣的火骰。
+  // live 桌上放的是玩家配好的「全部」能量骰，不是這一擲要丟的那幾顆 —— 效果把骰子
+  // 拿走時，哪一顆不擲是玩家自己挑的（點一下擱到旁邊），所以三顆都得在桌上看得到。
   dieDefs = props.live
-    ? turn.diceForThrow(turn.p.value.energyDice || [])
+    ? (turn.p.value.energyDice || [])
     : [fireDie(), fireDie(), fireDie()]
-  if (!dieDefs.length) dieDefs = props.live ? [] : [fireDie(), fireDie(), fireDie()]
+  if (!dieDefs.length) dieDefs = [fireDie(), fireDie(), fireDie()]
   const [energy, chara] = await Promise.all([
     Promise.all(dieDefs.map(buildEnergyDieFaces)),
     buildCharaDieFaces()
@@ -1204,7 +1205,7 @@ async function buildDice() {
   // 元件在這之前被收掉就什麼都不做：面是非同步來的，回來時場景可能已經 dispose 了。
   if (!scene || !world) return
 
-  energy.forEach((faces, i) => addDie(faces, ENERGY_SIZE, DICE_ORIGIN.x + (i - 1.5) * 0.72, DICE_ORIGIN.z, dieDefs[i]))
+  energy.forEach((faces, i) => addDie(faces, ENERGY_SIZE, DICE_ORIGIN.x + (i - 1.5) * 0.72, DICE_ORIGIN.z, dieDefs[i], i))
   addDie(chara, CHARA_SIZE, DICE_ORIGIN.x + 1.5 * 0.72, DICE_ORIGIN.z, null)
 
   // 對手的骰子：擺著而已，沒有物理 —— 看不見的牆只圍住自己這半，對手那幾顆若也是
@@ -1222,7 +1223,7 @@ async function buildDice() {
 }
 
 // 一顆骰子 = 看得見的方塊 + 物理身體，兩者在 animate() 裡每幀對齊。
-function addDie(faces, size, x, z, die) {
+function addDie(faces, size, x, z, die, idx = -1) {
   const mesh = new THREE.Mesh(new RoundedBoxGeometry(size, size, size, 3, size * 0.12), dieMaterials(faces))
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -1237,7 +1238,7 @@ function addDie(faces, size, x, z, die) {
   body.quaternion.setFromEuler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2)
   world.addBody(body)
 
-  dice.push({ mesh, body, faceByAxis: faces.faceByAxis, die })
+  dice.push({ mesh, body, faceByAxis: faces.faceByAxis, die, idx, home: new CANNON.Vec3(x, DICE_FLOOR + size / 2, z) })
 }
 
 // 擺著看的骰子：有方塊沒有剛體。轉角固定在 90° 的倍數上，所以一定有一面朝上，
@@ -1270,7 +1271,7 @@ function allSettled() {
 function readResult() {
   const energy = []
   let chara = ''
-  dice.forEach(({ body, faceByAxis, die }) => {
+  liveDice().forEach(({ body, faceByAxis, die }) => {
     const key = faceByAxis[topFaceOf(body)]
     if (die) energy.push(...faceTypes(die, key))
     else chara = key
@@ -1377,8 +1378,9 @@ function animate(now = performance.now()) {
     // 握著的時候骰子跟著手走：直接把身體搬到手的位置附近，再給一點亂數抖動 ——
     // 看起來就是握在手心裡搖，而不是四顆方塊黏在一個點上。
     if (holding) {
-      dice.forEach(({ body }, i) => {
-        const a = (i / dice.length) * Math.PI * 2 + now * 0.004
+      const held = liveDice()
+      held.forEach(({ body }, i) => {
+        const a = (i / held.length) * Math.PI * 2 + now * 0.004
         body.wakeUp()
         body.position.set(
           gather.x + Math.cos(a) * 0.3,
@@ -1390,9 +1392,22 @@ function animate(now = performance.now()) {
       })
     }
     world.step(1 / 60, dt, 3)
-    dice.forEach(({ mesh, body }) => {
+    dice.forEach(d => {
+      const { mesh, body } = d
       mesh.position.copy(body.position)
       mesh.quaternion.copy(body.quaternion)
+      // 擱著不擲的那幾顆：壓回原位並淡掉。淡的是材質不是整顆藏起來 ——
+      // 要讓人看得到自己擱的是哪一顆，才改得回來。
+      const out = isDropped(d)
+      if (out) {
+        body.position.copy(d.home)
+        body.velocity.setZero()
+        body.angularVelocity.setZero()
+        mesh.position.copy(d.home)
+      }
+      if (mesh.material[0] && mesh.material[0].opacity !== (out ? 0.3 : 1)) {
+        mesh.material.forEach(m => { m.transparent = out; m.opacity = out ? 0.3 : 1 })
+      }
     })
     // 擲出之後等它停。settleAt 是「從這個時間點之後才開始問停了沒」—— 剛離手的那
     // 幾幀速度還沒上來，太早問會立刻判定成停住。
@@ -1650,8 +1665,8 @@ function damageOf(result) {
 // 是什麼」，只給攤平的總表答不出來。
 async function writeRollToEngine(r) {
   const { canPayCost } = await import('../../game/energyPayment')
-  const perDie = dice.filter(d => d.die).map(d => faceTypes(d.die, d.faceByAxis[topFaceOf(d.body)]))
-  const transforms = dice.map(d => ({
+  const perDie = liveDice().filter(d => d.die).map(d => faceTypes(d.die, d.faceByAxis[topFaceOf(d.body)]))
+  const transforms = liveDice().map(d => ({
     p: [d.body.position.x, d.body.position.y, d.body.position.z],
     q: [d.body.quaternion.x, d.body.quaternion.y, d.body.quaternion.z, d.body.quaternion.w]
   }))
@@ -1666,6 +1681,17 @@ async function writeRollToEngine(r) {
 // 虛擬骰：等桌上的骰子停下來 —— 結果已經擲出來了，面板只是讓人確認讀到的是哪一條。
 // 實體骰：招式一放上槽就問 —— 骰子在真的桌上，app 永遠等不到它停，再等下去就是
 //         卡在空桌子前面。
+// 這一擲要擱著不擲的那幾顆。效果把能量骰拿走時（diceCount 為負）由玩家自己挑 ——
+// 三顆通常組得不一樣，「少一顆」是個真的選擇，替他挑等於替他決定這一擲打不打得成。
+//
+// 只有 live 有這回事：預覽沒有效果，也就沒有被拿走的骰子。
+const droppedIdx = computed(() => (props.live ? turn.dropped.value : []))
+const mustDrop = computed(() => (props.live ? turn.mustDrop.value : 0))
+const choosingDice = computed(() => (props.live ? turn.choosingDice.value : false))
+const isDropped = d => d.idx >= 0 && droppedIdx.value.includes(d.idx)
+/** 這一擲真的會飛出去的那幾顆（含角色骰，它的 idx 是 -1）。 */
+const liveDice = () => dice.filter(d => !isDropped(d))
+
 const sheetOpen = computed(() => {
   if (picked.value) return false
   if (props.live && !turn.appRollsDice.value) return !!playedMove.value
@@ -1724,6 +1750,22 @@ function onPointerDown(e) {
   if (onDice.length > 0) {
     // 招式還沒放上去就不給擲 —— 現在的流程也是先選招再丟骰。
     if (!slabs.some(s => s.placed)) return
+    // 還在挑哪幾顆不擲：點骰子是把它擱到旁邊，不是抓起來搖。沒挑完不給擲 ——
+    // 擲了等於由程式替他決定少掉的是哪一顆。
+    //
+    // 條件是 choosingDice（還沒挑夠）而不是 mustDrop > 0（這一擲要擱幾顆）：後者挑完
+    // 之後仍然是正的，拿它當條件就再也抓不起骰子了。
+    if (choosingDice.value) {
+      const d = dice.find(x => x.mesh === onDice[0].object)
+      if (d && d.idx >= 0) turn.toggleDropped(d.idx)
+      return
+    }
+    // 挑夠了但想換一顆：點已經擱著的那顆把它拿回來，不是抓起來搖。
+    const tapped = dice.find(x => x.mesh === onDice[0].object)
+    if (mustDrop.value > 0 && tapped && isDropped(tapped)) {
+      turn.toggleDropped(tapped.idx)
+      return
+    }
     holding = true
     settleAt = 0
     rolled.value = null
@@ -1860,7 +1902,7 @@ function throwDice() {
   // 沒甩就只是輕輕放掉：小小一個拋物線，不是硬給一記上拋。
   const lift = 2 + Math.random() * 1.5 + speed * 0.5
 
-  dice.forEach(({ body }, i) => {
+  liveDice().forEach(({ body }, i) => {
     body.wakeUp()
     // 出手前先把朝向打亂。只給角速度是不夠的 —— 握著的時候每顆的姿勢都差不多，
     // 飛行距離又短，翻不了幾圈，結果會一直落在同幾個面上（useDiceRoll3D 也踩過這個）。
@@ -1967,6 +2009,10 @@ onBeforeUnmount(() => {
         <rect x="14" y="5" width="7" height="14" rx="1.5" />
       </svg>
     </button>
+
+    <!-- 效果把能量骰拿走了，要玩家自己挑哪幾顆不擲。借 2D 版面同一句文案
+         （dice.dropPickTitle），兩邊問的是同一件事。 -->
+    <div v-if="choosingDice" class="b3d-droppick">{{ t('dice.dropPickTitle', { n: mustDrop }) }}</div>
 
     <!-- 切回 2D 版面。排在那兩顆旁邊同一條基準線上 —— 三顆都是「我想換個方式看」。
          預覽模式沒有對戰可切，所以不出場。 -->
@@ -2245,6 +2291,18 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 .b3d-foehand.on { background: #AEFF3E; color: #2A2A2A; border-color: #AEFF3E; }
+/* 挑骰子的提示。擺在骰子區上方、不擋住桌面中間 —— 要一邊讀一邊點桌上的骰子。 */
+.b3d-droppick {
+  position: absolute; z-index: 4;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.4rem 0.875rem;
+  border-radius: 999px;
+  font-size: 0.8125rem; font-weight: 700;
+  background: var(--b3d-panel); backdrop-filter: var(--b3d-panel-blur);
+  color: #F2F0E9;
+  pointer-events: none;
+}
 /* 第三顆，接在查看對方招式右邊。尺寸要在這裡再寫一次：.b3d-btn 的 padding 會蓋過
    元件自己那份，不重寫的話只有這一顆是圓角方塊。 */
 .b3d-mode {
