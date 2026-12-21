@@ -2,6 +2,7 @@
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MoveCard from './MoveCard.vue'
+import EnergyDiceModal from './EnergyDiceModal.vue'
 import { asset } from '../data/assetPath'
 
 const battle = inject('battle')
@@ -22,6 +23,16 @@ const diceSub = computed(() => ep.value.max === 2 ? t('effectPrompt.diceSubSingl
 const target = computed(() => ep.value.kind === 'bindWaza' ? state.players[ep.value.targetKey] : null)
 const targetOpp = computed(() => target.value ? state.players[battle.opponentKey(ep.value.targetKey)] : null)
 const bindRemaining = computed(() => ep.value.kind === 'bindWaza' ? ep.value.count - ep.value.picked.length : 0)
+
+// 變幻斬：換裝晶片。借配骰畫面同一個編輯器（swapMode），所以晶片怎麼選、怎麼畫都只有
+// 一份實作 —— 另寫一個的話，之後加一種晶片就要記得改兩個地方。
+//
+// 跟 bindWaza 一樣，只有骰子的主人能動；對手看到的是等待。
+const isSwapTarget = computed(() =>
+  ep.value.kind !== 'swapChip' || !online.myKey.value || online.myKey.value === ep.value.targetKey)
+function confirmSwap(result) {
+  battle.submitEffectPrompt(result || null)
+}
 const bindMoveRows = computed(() => {
   if (ep.value.kind !== 'bindWaza') return []
   return target.value.moveIds.map(mid => {
@@ -111,6 +122,22 @@ function pickBindMove(mid) {
           @pick="pickBindMove"
         />
       </div>
+    </template>
+
+    <!-- 變幻斬。編輯器自己就是一層 modal，所以這裡不另外包標題框。 -->
+    <template v-else-if="ep.kind === 'swapChip'">
+      <template v-if="isSwapTarget">
+        <EnergyDiceModal
+          :initial-dice="ep.dice"
+          swap-mode
+          @close="confirmSwap(null)"
+          @confirm="confirmSwap"
+        />
+      </template>
+      <template v-else>
+        <div class="overlay-title">{{ t('effectPrompt.swapChipTitle') }}</div>
+        <div class="overlay-sub">{{ t('turnResult.waiting') }}</div>
+      </template>
     </template>
 
     <template v-else-if="ep.kind === 'eneCount'">

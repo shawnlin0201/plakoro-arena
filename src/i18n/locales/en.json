@@ -86,7 +86,10 @@
     "title": "Set up your energy dice",
     "hint": "Tap any face to change its energy — these 3 dice get thrown for the whole match.",
     "confirm": "Done",
-    "afterEvolve": "After evo {n}"
+    "afterEvolve": "After evo {n}",
+    "swapTitle": "Shift Slash: swap chips",
+    "swapHint": "Pick one energy die and swap as many of its chips as you like. The convex and concave faces are caps, not chips.",
+    "swapChosen": "Chosen"
   },
   "moveSelect": {
     "title": "Choose 4 moves for {name}",
@@ -150,7 +153,8 @@
     "charaDiceStepTitle": "Character die, throw {index} of {total}",
     "charaDiceStepOpen": "Character die, throw {index} — keep going until it misses",
     "charaDiceStepHint": "Counts as a hit on ",
-    "charaDiceStepHits": " — {hits} so far"
+    "charaDiceStepHits": " — {hits} so far",
+    "swapChipTitle": "Opponent is swapping chips"
   },
   "turnResult": {
     "title": "Turn Result",

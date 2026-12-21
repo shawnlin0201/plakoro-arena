@@ -86,7 +86,10 @@
     "title": "設定你的能量骰",
     "hint": "點任一面調整能量，整場對戰都會用這 3 顆骰子擲骰。",
     "confirm": "完成設定",
-    "afterEvolve": "進化{n}後"
+    "afterEvolve": "進化{n}後",
+    "swapTitle": "變幻斬：換裝晶片",
+    "swapHint": "選一顆能量骰，想換幾片晶片就換幾片。凸面與凹面是蓋子，不能換。",
+    "swapChosen": "選這顆"
   },
   "moveSelect": {
     "title": "為{name}選擇4個招式",
@@ -150,7 +153,8 @@
     "charaDiceStepTitle": "第 {index} / {total} 次擲角色骰",
     "charaDiceStepOpen": "第 {index} 次擲角色骰（失手為止）",
     "charaDiceStepHint": "擲到 ",
-    "charaDiceStepHits": " 算成功　目前 {hits} 次"
+    "charaDiceStepHits": " 算成功　目前 {hits} 次",
+    "swapChipTitle": "對手正在更換晶片"
   },
   "turnResult": {
     "title": "本回合結果",

@@ -431,8 +431,23 @@ function applyOneEffect(eff, ctx, answer) {
     case "SPECIAL_EXTRA_TURN":
       ctx.extraTurn = eff.value || 1
       return null
+    // 變幻斬（EBW02-002 へんげぎり）。卡面：「自分のエネコロを1個選び、カスタムチップを
+    // 好きなだけつけ替える。（自分の持っているカスタムチップを使う。）」
+    //
+    // 這不是「下個回合」的修飾，是把骰子實際改裝了 —— 換上去就一直是那樣，直到再被換。
+    // 所以不種 mod，直接問玩家要換哪一顆、換成什麼，然後寫進 energyDice。
+    //
+    // 這一擲已經擲完了，改裝從下一次擲骰才看得到效果。卡面也沒說它會影響當下這一擲。
+    //
+    // 玩家手上有哪些晶片，app 不知道（那是實體零件），所以不限制可選的種類 ——
+    // 跟配骰畫面同一個做法。擋在這裡只會擋到誠實的人。
     case "SPECIAL_SWAP_CHIP":
-      plantMod(ctx.mover, { step: STEP.DICE_ROLL, kind: 'swapChip', n: eff.value, from: ctx.mv.name, notice: 'swapChip' })
+      if (answer === undefined) return { kind: 'swapChip', targetKey: ctx.moverKey, count: eff.value }
+      // null = 玩家看過但決定不換。放棄也是一個答案，不能當成還沒答。
+      if (answer && Number.isInteger(answer.dieIndex) && answer.die) {
+        const dice = ctx.mover.energyDice
+        if (dice && dice[answer.dieIndex]) dice[answer.dieIndex] = answer.die
+      }
       return null
     case "SPECIAL_BIND_WAZA":
       if (answer === undefined) return { kind: 'bindWaza', targetKey: ctx.oppKey, count: eff.value }

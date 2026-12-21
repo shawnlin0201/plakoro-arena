@@ -591,9 +591,12 @@ export function useBattleState(movesRef, charactersRef = null) {
     // Everything else is a question for a person. The overlay wants the move and the two
     // players alongside the question itself; those are display data, re-derived here rather
     // than stored, so the saved context stays plain.
+    // 變幻斬要的是「這個人現在的那幾顆能量骰」，不是傷害預覽 —— 畫面要拿它當編輯器的起點。
     const display = ask.kind === 'bindWaza'
       ? { picked: [] }
-      : { mv: ctx.mv, dmgInfo: computeDisplayDamage(ctx.mv, ctx.mover, ctx.opp), mover: ctx.mover, opp: ctx.opp }
+      : ask.kind === 'swapChip'
+        ? { dice: JSON.parse(JSON.stringify(combatant(ask.targetKey).energyDice || [])) }
+        : { mv: ctx.mv, dmgInfo: computeDisplayDamage(ctx.mv, ctx.mover, ctx.opp), mover: ctx.mover, opp: ctx.opp }
     state.effectPrompt = { ...ask, ...display }
     enterPhase("effectPrompt")
   }

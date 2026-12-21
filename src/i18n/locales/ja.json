@@ -86,7 +86,10 @@
     "title": "エネコロを設定しよう",
     "hint": "面をタップしてエネルギーを変更。この3個を対戦中ずっと使います。",
     "confirm": "設定完了",
-    "afterEvolve": "進化{n}後"
+    "afterEvolve": "進化{n}後",
+    "swapTitle": "へんげぎり：チップつけ替え",
+    "swapHint": "エネコロを1個選び、カスタムチップを好きなだけつけ替える。凸面と凹面は半骰なので替えられない。",
+    "swapChosen": "この1個"
   },
   "moveSelect": {
     "title": "{name} のワザを4つ選択",
@@ -150,7 +153,8 @@
     "charaDiceStepTitle": "キャラコロ {total} 回中 {index} 回目",
     "charaDiceStepOpen": "キャラコロ {index} 回目（失敗するまで）",
     "charaDiceStepHint": "成功は ",
-    "charaDiceStepHits": "　ここまで {hits} 回"
+    "charaDiceStepHits": "　ここまで {hits} 回",
+    "swapChipTitle": "相手がチップをつけ替えています"
   },
   "turnResult": {
     "title": "このターンの結果",
