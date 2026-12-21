@@ -24,6 +24,7 @@ import TurnCutIn from './components/TurnCutIn.vue'
 import TurnStepper from './components/TurnStepper.vue'
 import HandbookApp from './components/handbook/HandbookApp.vue'
 import { DICE_PHASES, IN_TURN_PHASES, RESOLVING_PHASES } from './game/turnSteps'
+import { BOARD_MODE } from './composables/useBattleState'
 import GlobalTopBar from './components/GlobalTopBar.vue'
 import MusicPlayer from './components/MusicPlayer.vue'
 import { showMusicPlayer } from './data/musicPlayerUi'
@@ -174,6 +175,18 @@ function closeSplash(id) {
 useStageLayout()
 
 const inBattleBoard = computed(() => IN_TURN_PHASES.includes(state.phase))
+// 3D 對戰桌接管畫面的時機：回合已經開始、而且玩家選的是 3D 版面。
+// 選角、抽先攻、結算與勝利那幾個畫面仍然走原本那一套 —— 它們跟桌子無關。
+const use3dBoard = computed(() =>
+  state.boardMode === BOARD_MODE.table3d && inBattleBoard.value)
+
+// 誰坐在桌子近側。同機對戰兩個人輪流拿同一支手機，換手時整張桌子要翻面 ——
+// 正在操作的人必須在自己面前看到自己的牌，不然他要隔著桌子讀對面的字。
+//
+// 當 :key 用：換人就重建場景（實測約 0.2 秒）。翻面牽涉到手牌、角色、立牌、骰子、
+// 血條五樣東西，逐一改比整個重建更容易漏掉其中一樣，而換手本來就是個停頓點。
+// 連線對戰 myKey 不會變，所以這個值固定，不會重建。
+const boardSeat = computed(() => online.myKey.value || state.turnPlayer)
 
 // Each side has their own modal slot (state.modals.A / .B) so opening one never closes the
 // other's — this picks out whichever slot this client should actually render: your own seat
@@ -254,12 +267,15 @@ onBeforeUnmount(uninstallButtonSfx)
         <DiceModePicker v-if="state.phase === 'select' && !state.diceMode" />
         <SelectBoard v-else-if="state.phase === 'select'" />
         <FirstPickWheel v-else-if="state.phase === 'drawingFirst'" :winner-key="state.pendingFirstPick" />
+        <!-- 3D 對戰桌自己畫出招與擲骰（它跟 2D 版面共用 useDiceTurn 那份規則），
+             所以那兩個 overlay 在 3D 模式下不出場，否則會蓋在桌子上。 -->
+        <Battle3DPreviewApp v-else-if="use3dBoard" :key="boardSeat" live @back="battle.backToSelect?.()" />
         <Board v-else :turn-mode="inBattleBoard" />
 
-        <MoveSelectPanel v-if="state.phase === 'moveSelect'" />
-        <DiceOverlay v-if="DICE_PHASES.includes(state.phase)" />
+        <MoveSelectPanel v-if="state.phase === 'moveSelect' && !use3dBoard" />
+        <DiceOverlay v-if="DICE_PHASES.includes(state.phase) && !use3dBoard" />
         <MoveSelectPanel
-          v-if="RESOLVING_PHASES.includes(state.phase)"
+          v-if="RESOLVING_PHASES.includes(state.phase) && !use3dBoard"
           resolve-phase
         />
         <EffectPromptOverlay v-if="state.phase === 'effectPrompt'" />

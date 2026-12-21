@@ -1,7 +1,14 @@
 <script setup>
 /*
- * 對戰桌的 3D 版面原型。**沒有接任何對戰狀態**：四張招式、血條、骰子全是寫死的假資料，
- * 目的只有一個 —— 把「桌面長怎樣、手要怎麼動」拿出來看，確認版面再決定要不要接真的。
+ * 3D 對戰桌。
+ *
+ * 兩種用法，同一個場景：
+ *   live = false（首頁那張預覽卡）—— 四張招式、血條、骰子是寫死的假資料，用來調版面。
+ *   live = true （真的對戰）      —— 角色、手牌、血量全部來自引擎，操作寫回引擎。
+ *
+ * 之所以是同一個元件而不是兩份：這張桌子的座標、鏡頭、佈景全是手調出來的，複製一份
+ * 等於從此要調兩次，而且第二次一定會忘。資料的來源在最上面收斂成同一組名字，底下
+ * 兩千行只認那組名字，不必到處問「現在是哪一種」—— 問了就會有地方忘記問。
  *
  * 版面（由上往下看，+Z 是靠近自己這邊）：
  *
@@ -18,7 +25,7 @@
  * diceRoll 兩個 phase（見 game/turnSteps.js），所以之後要接真的時不用改流程，只要把
  * 這裡的 emit 換成 battle 的 action。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as THREE from 'three'
 import * as CANNON from 'cannon-es'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -29,11 +36,19 @@ import { moveVfx } from '../../game/moveVfx'
 import { asset, bundled } from '../../data/assetPath'
 import logoUrl from '../../assets/logo.png'
 import { useCharacterData } from '../../composables/useCharacterData'
+import { useDiceTurn } from '../../composables/useDiceTurn'
 import { currentIdentity } from '../../data/currentPlayer'
 import { fallbackNameplate } from '../../game/playerNameplate'
 import PlayerBanner from '../tournament/PlayerBanner.vue'
 
 const emit = defineEmits(['back'])
+const props = defineProps({
+  // 接真的對戰狀態。false 時整桌是假資料（首頁預覽用）。
+  live: { type: Boolean, default: false }
+})
+
+// live 才需要引擎。預覽模式下沒有對戰可讀，呼叫它只會拿到一桌 undefined。
+const turn = props.live ? useDiceTurn() : null
 const { t } = useI18n()
 
 const canvasRef = ref(null)
@@ -75,16 +90,46 @@ const FOE_MOVES = [
 // 效果、角色骰那幾列都已經組好，不必在這裡重組一次。
 const { moves, characters } = useCharacterData()
 const charaOf = id => characters.value.find(c => c.id === id)
-const MOVES = MY_MOVES.map(id => moves.value[id])
-const FOE_HAND = FOE_MOVES.map(id => moves.value[id])
-const mine = charaOf(MY_CHARA)
-const foe = charaOf(FOE_CHARA)
-// 血量是擺的：滿血對滿血看不出血條在做什麼。
+// ── 這一桌的內容 ────────────────────────────────────────────────────────
+//
+// live 時全部來自引擎，否則用上面那組假資料。兩條路在這裡收斂成同一組名字。
+//
+// 誰坐在近側：連線對戰是「我」，同機對戰是「現在輪到的人」—— 同機是兩個人輪流拿同一
+// 支手機，正在操作的那個人本來就該在自己面前看到自己的牌。
+const bottomKey = computed(() => {
+  if (!turn) return null
+  return turn.online.myKey.value || turn.state.turnPlayer
+})
+const topKey = computed(() => (bottomKey.value === 'A' ? 'B' : 'A'))
+const livePlayer = key => (turn ? turn.state.players[key] : null)
+
+const MOVES = props.live
+  ? livePlayer(bottomKey.value).moveIds.map(id => moves.value[id])
+  : MY_MOVES.map(id => moves.value[id])
+const FOE_HAND = props.live
+  ? livePlayer(topKey.value).moveIds.map(id => moves.value[id])
+  : FOE_MOVES.map(id => moves.value[id])
+
+const mine = props.live ? livePlayer(bottomKey.value).character : charaOf(MY_CHARA)
+const foe = props.live ? livePlayer(topKey.value).character : charaOf(FOE_CHARA)
+
+// 血量是擺的（預覽）或真的（live）：滿血對滿血看不出血條在做什麼。
 // art 另外存日文名：去背圖的檔名是日文的，但 name 會跟著介面語言變。
 // reactive：血量同時有兩個讀者 —— 桌面上那條 3D 血條（自己重畫，見 hpBars）跟畫面
-// 上方那條狀態列（Vue 綁的）。不是 reactive 的話，扣血只有 3D 那條會動。
-const ME = reactive({ name: mine.name, art: mine.imagePath, type: mine.type, hp: 80, hpMax: mine.hp })
-const FOE = reactive({ name: foe.name, art: foe.imagePath, type: foe.type, hp: 120, hpMax: foe.hp })
+// 上方那條 banner（Vue 綁的）。不是 reactive 的話，扣血只有 3D 那條會動。
+//
+// live 時這兩個是引擎玩家的鏡子，每一幀同步一次（見 syncLiveHp）—— 直接拿引擎的物件
+// 來用不行，它沒有 hpMax、art 這些這張桌子要的欄位。
+const ME = reactive({
+  name: mine.name, art: mine.imagePath, type: mine.type,
+  hp: props.live ? livePlayer(bottomKey.value).hp : 80,
+  hpMax: props.live ? livePlayer(bottomKey.value).maxHp : mine.hp
+})
+const FOE = reactive({
+  name: foe.name, art: foe.imagePath, type: foe.type,
+  hp: props.live ? livePlayer(topKey.value).hp : 120,
+  hpMax: props.live ? livePlayer(topKey.value).maxHp : foe.hp
+})
 
 // 備戰的角色。一方最多三隻，上場的那隻是 ME / FOE，其餘留在這裡等換人。
 //
@@ -96,8 +141,16 @@ const benchOf = (ids, revealed) => reactive(ids.slice(0, BENCH_SIZE).map(id => {
   const c = charaOf(id)
   return { name: c.name, art: c.imagePath, revealed }
 }))
-const MY_BENCH = benchOf(['STC01-001', 'STC04-001'], true)
-const FOE_BENCH = benchOf(['STC05-001', 'STC07-001'], false)
+// live 的備戰來自 loadout（進化線上還沒上場的那幾階）。自己的掀開，對手的蓋著。
+const liveBench = (key, revealed) => {
+  const p = livePlayer(key)
+  const rest = (p.loadout || []).slice((p.stageIndex || 0) + 1)
+  return reactive(rest.slice(0, BENCH_SIZE).map(st => ({
+    name: st.char.name, art: st.char.imagePath, revealed
+  })))
+}
+const MY_BENCH = props.live ? liveBench(bottomKey.value, true) : benchOf(['STC01-001', 'STC04-001'], true)
+const FOE_BENCH = props.live ? liveBench(topKey.value, false) : benchOf(['STC05-001', 'STC07-001'], false)
 
 // ── 場地 ──────────────────────────────────────────────────────────────────
 //
@@ -750,12 +803,32 @@ const MY_PLATE = computed(() => fallbackNameplate({
   name: currentIdentity.value.name || t('battle3d.guestTrainer'),
   code: currentIdentity.value.code
 }))
-const FOE_PLATE = fallbackNameplate({ name: 'RIVAL', code: 'P000042' })
+// live 時對手是房間裡的另一個人；同機對戰兩邊都是這支手機前的人，所以用訓練家 A/B
+// 這組既有的稱呼，跟 2D 版面一致。
+const FOE_PLATE = computed(() => props.live
+  ? fallbackNameplate({ name: t(`player.trainer${topKey.value}`), code: null })
+  : fallbackNameplate({ name: 'RIVAL', code: 'P000042' }))
 
 const vsSides = computed(() => [
   { key: 'me', who: ME, bench: MY_BENCH, plate: MY_PLATE.value },
-  { key: 'foe', who: FOE, bench: FOE_BENCH, plate: FOE_PLATE }
+  { key: 'foe', who: FOE, bench: FOE_BENCH, plate: FOE_PLATE.value }
 ].map(s => ({ ...s, pct: Math.max(0, Math.min(1, s.who.hp / s.who.hpMax)) * 100, color: hpColor(s.who) })))
+
+// live：引擎扣血之後，把數字抄到這張桌子的鏡子上，並重畫桌面那條 3D 血條。
+// 不是直接綁引擎的玩家物件 —— 它沒有 hpMax、art 這些這張桌子要的欄位（見 ME / FOE）。
+if (props.live) {
+  watch(
+    () => [livePlayer(bottomKey.value)?.hp, livePlayer(topKey.value)?.hp, livePlayer(bottomKey.value)?.maxHp, livePlayer(topKey.value)?.maxHp],
+    ([myHp, foeHp, myMax, foeMax]) => {
+      ME.hp = myHp ?? ME.hp
+      FOE.hp = foeHp ?? FOE.hp
+      ME.hpMax = myMax ?? ME.hpMax
+      FOE.hpMax = foeMax ?? FOE.hpMax
+      hpBars.get(ME)?.()
+      hpBars.get(FOE)?.()
+    }
+  )
+}
 
 // 血條會被打掉血，所以要能重畫。texture() 畫一次就完了，這裡自己留著 canvas 跟
 // texture，扣血時重畫同一張。
@@ -1114,8 +1187,15 @@ const waterDie = () => singleTypeDie('みず', 'ちょう')
 
 async function buildDice() {
   const { buildEnergyDieFaces, buildCharaDieFaces } = await import('../../game/diceTextures')
-  // Demo 固定三顆一樣的火骰 —— 接真的對戰時，這裡換成玩家自己組的那三顆。
-  dieDefs = [fireDie(), fireDie(), fireDie()]
+  // 實體骰模式桌上不放可擲的骰子：骰子在真的桌上，這裡再放一組擲得動的，等於請玩家
+  // 擲兩次然後自己決定要信哪一次。那個模式下流程是「放招式 → 直接回報結果」。
+  if (props.live && !turn.appRollsDice.value) return
+
+  // live 用玩家自己組的那幾顆（EnergyDiceModal 配的）；預覽固定三顆一樣的火骰。
+  dieDefs = props.live
+    ? turn.diceForThrow(turn.p.value.energyDice || [])
+    : [fireDie(), fireDie(), fireDie()]
+  if (!dieDefs.length) dieDefs = props.live ? [] : [fireDie(), fireDie(), fireDie()]
   const [energy, chara] = await Promise.all([
     Promise.all(dieDefs.map(buildEnergyDieFaces)),
     buildCharaDieFaces()
@@ -1126,9 +1206,11 @@ async function buildDice() {
   energy.forEach((faces, i) => addDie(faces, ENERGY_SIZE, DICE_ORIGIN.x + (i - 1.5) * 0.72, DICE_ORIGIN.z, dieDefs[i]))
   addDie(chara, CHARA_SIZE, DICE_ORIGIN.x + 1.5 * 0.72, DICE_ORIGIN.z, null)
 
-  // 對手的骰子：純水骰三顆 + 他的角色骰。擺著而已，沒有物理 —— 看不見的牆只圍住
-  // 自己這半，對手那幾顆若也是剛體，會被牆推回來。
-  const foeDefs = [waterDie(), waterDie(), waterDie()]
+  // 對手的骰子：擺著而已，沒有物理 —— 看不見的牆只圍住自己這半，對手那幾顆若也是
+  // 剛體，會被牆推回來。
+  const foeDefs = props.live
+    ? ((livePlayer(topKey.value)?.energyDice || []).slice(0, 3))
+    : [waterDie(), waterDie(), waterDie()]
   const [foeEnergy, foeChara] = await Promise.all([
     Promise.all(foeDefs.map(buildEnergyDieFaces)),
     buildCharaDieFaces()
@@ -1320,6 +1402,10 @@ function animate(now = performance.now()) {
       picked.value = null
       // 新的一擲，上一次關掉的狀態不該跟著延續。
       resultClosed.value = false
+      // live：這一擲是真的 —— 把停下來的那幾面寫回引擎，結算才有東西可讀。
+      // 付不付得起用引擎那份 canPayCost，不是這裡的 paysCost：兩份算法一旦分岔，
+      // 同一擲會在 3D 判成功、在 2D 判失敗。
+      if (props.live) writeRollToEngine(r)
     }
   }
 
@@ -1357,20 +1443,24 @@ function paysCost(cost, energy) {
   return pool.length >= cost.filter(c => c === '無色').length
 }
 
-const canPay = computed(() =>
-  !!playedMove.value && !!rolled.value && paysCost(playedMove.value.cost, rolled.value.energy))
+// live 的時候這些問題引擎已經答過了（useDiceTurn）—— 再算一次就是兩份規則。
+const canPay = computed(() => {
+  if (props.live) return turn.canSucceed.value
+  return !!playedMove.value && !!rolled.value && paysCost(playedMove.value.cost, rolled.value.energy)
+})
 
 // 角色骰那幾條效果，哪一條的方位被擲中了。沒擲中的照樣列出來但不能選 ——
 // 看得到自己差在哪一面，跟現在的出招畫面一樣。
 const charaChoices = computed(() => (playedMove.value?.chara || []).map(ce => ({
   ce,
-  ok: canPay.value && ce.orientations.includes(rolled.value?.chara)
+  ok: props.live ? turn.charaAvailable(ce) : (canPay.value && ce.orientations.includes(rolled.value?.chara))
 })))
 
 // 角色骰停在有效果的那一面，那條效果就一定要生效 —— 骰子已經那樣躺著了，「成功但不加成」
 // 這個結果這一擲根本不存在，所以要把它關掉。真的出招畫面（DiceOverlay.vue 的
 // successOnlyDisabled）也是這樣判，差別只在那邊限線上對戰才開：實體桌上角色骰是人自己讀的。
-const charaForced = computed(() => charaChoices.value.some(c => c.ok))
+const charaForced = computed(() =>
+  props.live ? turn.successOnlyDisabled.value : charaChoices.value.some(c => c.ok))
 
 // 把 #RRGGBB 轉成帶透明度的 rgba。對整個元素下 opacity 會連裡面的字跟圖示一起淡掉，
 // 這裡要淡的只有底色。
@@ -1553,6 +1643,38 @@ function damageOf(result) {
   return base
 }
 
+// live：把桌上停下來的骰子寫進引擎。
+//
+// 每顆骰子擲出什麼屬性（energyDieTypes）也要一起帶 —— 結算時有效果會問「第幾顆骰子
+// 是什麼」，只給攤平的總表答不出來。
+async function writeRollToEngine(r) {
+  const { canPayCost } = await import('../../game/energyPayment')
+  const perDie = dice.filter(d => d.die).map(d => faceTypes(d.die, d.faceByAxis[topFaceOf(d.body)]))
+  const transforms = dice.map(d => ({
+    p: [d.body.position.x, d.body.position.y, d.body.position.z],
+    q: [d.body.quaternion.x, d.body.quaternion.y, d.body.quaternion.z, d.body.quaternion.w]
+  }))
+  turn.battle.setDiceRollResult(
+    r.chara, r.energy, canPayCost(r.energy, turn.mv.value.cost),
+    transforms, perDie
+  )
+}
+
+// 什麼時候問「這一擲算什麼」。
+//
+// 虛擬骰：等桌上的骰子停下來 —— 結果已經擲出來了，面板只是讓人確認讀到的是哪一條。
+// 實體骰：招式一放上槽就問 —— 骰子在真的桌上，app 永遠等不到它停，再等下去就是
+//         卡在空桌子前面。
+const sheetOpen = computed(() => {
+  if (picked.value) return false
+  if (props.live && !turn.appRollsDice.value) return !!playedMove.value
+  return !!rolled.value
+})
+
+// 能不能選「出招失敗」。live 問引擎（實體骰永遠可以，虛擬骰看付不付得起）；
+// 預覽沒有引擎，就看它自己那份 canPay。
+const canFail = computed(() => (props.live ? turn.canFail.value : !canPay.value))
+
 const resolving = ref(false)
 
 async function pickResult(kind, ce = null) {
@@ -1560,17 +1682,28 @@ async function pickResult(kind, ce = null) {
   // 規則擋在這裡而不是只擋在按鈕上：三個選項的可選條件各自寫在 template 裡，漏掉一個
   // 就等於讓人謊報這一擲的結果。
   if (kind === 'success' && (!canPay.value || charaForced.value)) return
-  if (kind === 'fail' && canPay.value) return
+  if (kind === 'fail' && !canFail.value) return
   if (kind === 'chara' && !charaChoices.value.some(c => c.ok && c.ce === ce)) return
   const result = { kind, ce }
   picked.value = result
   resolving.value = true
   try {
-    const damage = damageOf(result)
-    if (kind !== 'fail') await playMoveVfx(playedMove.value, damage)
-    if (damage > 0) {
-      FOE.hp = Math.max(0, FOE.hp - damage)
-      hpBars.get(FOE)?.()
+    if (props.live) {
+      // 傷害、效果、扣血全部由引擎算 —— 這裡只負責演。damageOf 那份是預覽用的
+      // 簡化算法（沒有弱點、沒有減傷、沒有跨回合的 mod），不能拿來打真的。
+      const damage = turn.dmgInfo.value?.success ?? 0
+      if (kind !== 'fail') await playMoveVfx(playedMove.value, damage)
+      if (kind === 'success') turn.pickSuccessOnly()
+      else if (kind === 'chara') turn.pickChara(ce)
+      else turn.pickFail()
+      // 扣血由 ME / FOE 的 watcher 跟著引擎走（見上面的 syncLiveHp），這裡不自己扣。
+    } else {
+      const damage = damageOf(result)
+      if (kind !== 'fail') await playMoveVfx(playedMove.value, damage)
+      if (damage > 0) {
+        FOE.hp = Math.max(0, FOE.hp - damage)
+        hpBars.get(FOE)?.()
+      }
     }
   } finally {
     resolving.value = false
@@ -1657,11 +1790,16 @@ function onPointerUp(e) {
     slab.placed = true
     slab.target = new THREE.Vector3(MY_SLOT.x, SLAB.h / 2, MY_SLOT.z)
     playedMove.value = slab.mv
+    // 放上槽 = 選了這一招。引擎從 moveSelect 進 diceRoll，這一回合要擲幾顆、
+    // 角色骰能不能擲，都是從這一刻開始算的。
+    if (props.live) turn.battle.pickMove(slab.mv.id)
   } else {
     slab.placed = false
     slab.target = slab.home.clone()
     if (!slabs.some(s => s.placed)) {
       playedMove.value = null
+      // 拿回手上 = 收回選招。擲到一半收回不給 —— 骰子已經擲出去了。
+      if (props.live && !rolled.value) turn.battle.backToMoveSelect()
     }
   }
 }
@@ -1863,11 +2001,12 @@ onBeforeUnmount(() => {
     <!-- 擲完要選這一擲算什麼。照現有出招畫面那套（components/DiceOverlay.vue）：
          成功（無加成）、各條角色骰效果、或能量不足出招失敗。沒擲中的效果照樣列出來但
          按不下去 —— 看得到自己差在哪一面，比直接藏起來有用。 -->
-    <div v-if="rolled && !picked" class="b3d-modal">
+    <div v-if="sheetOpen" class="b3d-modal">
       <div class="b3d-sheet">
         <div class="b3d-sheet-head" :style="{ background: withAlpha(typeBgColor(playedMove.type), 0.72) }">
           <span>{{ playedMove.name }}</span>
-          <span class="b3d-sheet-roll">
+          <!-- 實體骰沒有 rolled：骰子在真的桌上，這一排沒有東西可印。 -->
+          <span v-if="rolled" class="b3d-sheet-roll">
             <img v-for="(ty, i) in rolled.energy" :key="i" :src="asset(`image/ICON/${ty}.png`)" class="b3d-chip" :alt="ty">
             <img v-if="rolled.chara" :src="asset(`image/ICON/${rolled.chara}.png`)" class="b3d-chip big" :alt="rolled.chara">
           </span>
@@ -1890,9 +2029,10 @@ onBeforeUnmount(() => {
           <span class="b3d-choice-text">{{ c.ce.text }}</span>
         </button>
 
-        <!-- 付得出費用就不該能選失敗。實體桌上「成功還是失敗」要人自己判讀，所以現在的
-             出招畫面兩邊都開著；這裡骰子是程式讀的，結果已經確定，再讓人選就是允許謊報。 -->
-        <button class="b3d-choice fail" :disabled="canPay" @click="pickResult('fail')">
+        <!-- 虛擬骰：付得出費用就不該能選失敗 —— 骰子是程式讀的，結果已經確定，
+             再讓人選就是允許謊報。
+             實體骰：骰子在真的桌上，app 看不到，成功還是失敗只能由人自己判讀，兩邊都開。 -->
+        <button class="b3d-choice fail" :disabled="!canFail" @click="pickResult('fail')">
           <span class="b3d-choice-text">{{ t('battle3d.fail') }}</span>
         </button>
       </div>

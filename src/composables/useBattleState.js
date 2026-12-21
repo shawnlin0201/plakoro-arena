@@ -73,11 +73,21 @@ function newPlayer() {
 // 才改模式等於把前面做的事作廢。
 export const DICE_MODE = { virtual: 'virtual', physical: 'physical' }
 
+// 對戰畫面用哪一張皮。
+//
+//   'table3d' —— 3D 對戰桌。預設。
+//   'panel'   —— 原本的 2D 版面（SelectBoard / Board / DiceOverlay 那一套）。
+//
+// 兩張皮共用同一個引擎與同一份規則（composables/useDiceTurn.js），差別只在畫法。
+// 舊的那套留著不是為了過渡期 —— 它在小螢幕與低階機上仍然是比較穩的選擇。
+export const BOARD_MODE = { table3d: 'table3d', panel: 'panel' }
+
 function freshState() {
   return {
     phase: "select",
     // null = 還沒選。同機對戰開場先問，連線對戰一進房就定成 virtual。
     diceMode: null,
+    boardMode: BOARD_MODE.table3d,
     // Who the current step is waiting on. Usually `turnPlayer`, but an effect can hand the
     // decision to the other side — see enterPhase. null while nobody in particular is acting.
     actorKey: null,
@@ -873,9 +883,10 @@ export function useBattleState(movesRef, charactersRef = null) {
   // 再來一場。骰子模式留著 —— 桌上那盒骰子不會因為打完一場就換掉，每場都問一次是在
   // 問一件不會變的事。要換模式就退回首頁再進來。
   function resetGame() {
-    const diceMode = state.diceMode
+    const { diceMode, boardMode } = state
     Object.assign(state, freshState())
     state.diceMode = diceMode
+    state.boardMode = boardMode
   }
 
   /**
@@ -891,6 +902,10 @@ export function useBattleState(movesRef, charactersRef = null) {
 
   // null = 再問一次。進對戰模式時清掉，所以每次從首頁進來都會重新問 —— 骰子是從桌上
   // 拿的，這次帶的跟上次不一定是同一盒。
+  function setBoardMode(mode) {
+    state.boardMode = mode === BOARD_MODE.panel ? BOARD_MODE.panel : BOARD_MODE.table3d
+  }
+
   function setDiceMode(mode) {
     if (mode === null) { state.diceMode = null; return }
     state.diceMode = mode === DICE_MODE.physical ? DICE_MODE.physical : DICE_MODE.virtual
@@ -915,6 +930,7 @@ export function useBattleState(movesRef, charactersRef = null) {
     bothReady,
     appRollsDice,
     setDiceMode,
+    setBoardMode,
     hpBarClass,
     computeDisplayDamage,
     isCharaColorConditionMet,
