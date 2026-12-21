@@ -17,13 +17,32 @@ export function pushDiceModBadge(player, name, type) {
 // 已經擲過的那一次當成第 1 擲 —— 中不中由 result 決定。剩下的由效果佇列一次問一擲。
 //
 // @returns {{ceIndex:number, entry:object, multi:{thrown:number,hits:number}}|null}
+/**
+ * 玩家選到的是這一招的第幾列角色骰效果。
+ *
+ * 先比物件本身，比不出來才比內容。只比物件是不夠的：畫面傳進來的那一列不保證跟引擎
+ * 手上的是同一個物件 —— 招式資料經過一次拷貝（另一個 useCharacterData 實例、一次
+ * JSON 來回、或快照還原）參照就斷了，而斷掉的後果不是報錯，是「玩家明明選了加成那
+ * 一列，傷害卻少算一次」。
+ *
+ * 內容用「效果型別 + 方位」當鍵：同一招裡兩列不可能兩者都一樣 —— 那樣它們就是同一列。
+ */
+export function charaRowIndex(chara, ce) {
+  if (!ce || !Array.isArray(chara)) return -1
+  const direct = chara.indexOf(ce)
+  if (direct >= 0) return direct
+  const key = r => `${r.type || ''}|${(r.orientations || []).join(',')}`
+  const want = key(ce)
+  return chara.findIndex(r => key(r) === want)
+}
+
 export function multiRollStart(mv, result) {
   if (!mv || !result || result.kind === 'fail') return null
   const chara = mv.chara || []
   const idx = chara.findIndex(ce => /^DAMAGE_EXTRA_(\d+)CHARADICE$/.test(ce.type || ''))
   if (idx < 0) return null
   const ce = chara[idx]
-  const hit = result.kind === 'chara' && result.ce === ce
+  const hit = result.kind === 'chara' && charaRowIndex(chara, result.ce) === idx
   return {
     ceIndex: idx,
     entry: { type: ce.type, value: ce.value },

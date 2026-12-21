@@ -2,7 +2,7 @@ import { clearMods, modOf, modSum, plantMod, STEP } from '../game/turnMods'
 import { reactive } from 'vue'
 import { loadMoveHistory, saveMoveHistoryForChar } from '../data/moveHistory'
 import { computeDisplayDamage as computeDisplayDamagePure, isCharaColorConditionMet } from '../game/damage'
-import { advanceEffectQueue, multiRollStart } from '../game/effectQueue'
+import { advanceEffectQueue, multiRollStart, charaRowIndex } from '../game/effectQueue'
 import { EVOLVE_FACE, advanceStage, evolutionTargetOf, isEvolutionMove } from '../game/evolution'
 import { evolutionBanIds } from '../game/moveRestriction'
 
@@ -466,7 +466,7 @@ export function useBattleState(movesRef, charactersRef = null) {
     // real throws of that same die — only meaningful when this turn's effect came from a chara
     // pick, null otherwise.
     const ceIndex = multi ? multi.ceIndex
-      : result.kind === "chara" && result.ce ? (mv.chara || []).indexOf(result.ce)
+      : result.kind === "chara" && result.ce ? charaRowIndex(mv.chara, result.ce)
       : null
     state.effectCtx = {
       moverKey, oppKey, moveId: mv.id, ceIndex,
@@ -549,9 +549,18 @@ export function useBattleState(movesRef, charactersRef = null) {
    * resumes the queue from the cursor in state — that is what makes a reload survivable.
    */
   function presentAsk(ask, ctx) {
-    // Online: some of these are real synced throws rather than self-reported numbers, and one
-    // is already answered by the roll that just happened.
-    if (onlineModeActive) {
+    /*
+     * 這幾種「問題」其實是「再擲一次」—— app 自己擲得出來的時候就該真的擲，而不是
+     * 請玩家回報一個他還沒擲的結果。
+     *
+     * 判斷的是「骰子歸不歸 app 擲」，不是「在不在線上」。以前問的是後者，因為當時
+     * 只有連線對戰會擲骰；同機對戰加了虛擬骰之後那個等式就不成立了，於是像水箭龜
+     * 「雙重發射器」這種卡面寫明「合計 2 回」的招式，在同機虛擬骰下只擲了第一次，
+     * 第二次變成叫玩家自己填 —— 桌上根本沒有那一擲。
+     *
+     * 這跟 appRollsDice() 那段註解講的是同一件事（見下面），所以用同一個判斷。
+     */
+    if (appRollsDice()) {
       if (ask.kind === 'diceNumber') {
         beginEnergyThrowTask(ctx.oppKey, ask.max / 2)
         return

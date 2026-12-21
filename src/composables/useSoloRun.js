@@ -1,7 +1,7 @@
 import { clearMods, modOf, modSum, STEP } from '../game/turnMods'
 import { reactive } from 'vue'
 import { computeDisplayDamage as computeDisplayDamagePure, isCharaColorConditionMet } from '../game/damage'
-import { advanceEffectQueue, multiRollStart } from '../game/effectQueue'
+import { advanceEffectQueue, multiRollStart, charaRowIndex } from '../game/effectQueue'
 import { buildAiOpponentForTier, scaleMoveForFloor, maxAffordableCostForTier } from '../game/aiOpponent'
 import { generateActMap, reachableNodeIds as mapReachableNodeIds } from '../game/mapGen'
 import { drawRandomEvent } from '../game/eventPool'
@@ -352,7 +352,7 @@ export function useSoloRun(charactersRef, movesRef) {
     }
     const dmgInfo = result.dmgInfo || computeDisplayDamage(mv, mover, opp)
     const ceIndex = multi ? multi.ceIndex
-      : result.kind === "chara" && result.ce ? (mv.chara || []).indexOf(result.ce)
+      : result.kind === "chara" && result.ce ? charaRowIndex(mv.chara, result.ce)
       : null
     state.effectCtx = {
       moverKey, oppKey, moveId: mv.id, ceIndex,

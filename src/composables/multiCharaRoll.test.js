@@ -1,0 +1,130 @@
+/*
+ * 同一招要擲好幾次角色骰的那些招式，虛擬骰模式下真的擲到底了嗎。
+ *
+ * 這一支的由來：水箭龜「雙重發射器」卡面寫「合計 2 回」，但同機虛擬骰下只擲了第一次，
+ * 第二次變成跳出表單叫玩家自己填 —— 桌上根本沒有那一擲。原因是 presentAsk 判的是
+ * 「在不在線上」而不是「骰子歸不歸 app 擲」（同機虛擬骰是後來才有的）。
+ *
+ * 所以這裡釘住兩件事：
+ *   1. app 擲骰時，剩下的每一擲都走 charaThrowTask（真的擲），不是 effectPrompt（自己填）
+ *   2. 第一擲算進去了 —— 它不是另外擲的，就是這回合本來擲的那一次
+ *
+ * 招式清單從卡面資料掃出來，不是手寫的，所以之後新增一張同類型的卡會自動納入。
+ */
+import { describe, expect, it } from 'vitest'
+import { ref } from 'vue'
+import { useBattleState } from './useBattleState'
+import cards from '../data/cards.json'
+
+const WAZA = cards.waza || []
+const CHARA = cards.chara || []
+
+/** 卡面寫「合計 N 回」的招式，連同 N。 */
+const MULTI = WAZA
+  .map(w => {
+    const row = [1, 2, 3]
+      .map(i => ({ type: w[`chara_effect_type${i}`], ori: w[`chara_die${i}`], value: w[`chara_effect_value${i}`] }))
+      .find(r => /^DAMAGE_EXTRA_(\d+)CHARADICE$/.test(String(r.type || '')))
+    if (!row) return null
+    return { w, n: Number(String(row.type).match(/(\d+)/)[1]), row }
+  })
+  .filter(Boolean)
+
+const COST_KEYS = ['waza_cost1', 'waza_cost2', 'waza_cost3', 'waza_cost4', 'waza_cost5']
+function toMove(w) {
+  return {
+    id: w.id, name: w.waza_name, nameJa: w.waza_name, type: w.waza_type,
+    cost: COST_KEYS.map(k => w[k]).filter(Boolean),
+    baseDamage: Number(w.waza_damage) || 0,
+    effect: w.waza_effect || '', effectType: w.waza_effect_type || '', effectValue: Number(w.waza_effect_value) || 0,
+    chara: [1, 2, 3]
+      .map(i => ({ ori: w[`chara_die${i}`], type: w[`chara_effect_type${i}`], value: w[`chara_effect_value${i}`] }))
+      .filter(r => r.ori)
+      .map(r => ({ orientations: String(r.ori).split(',').map(s => s.trim()), type: r.type, value: Number(r.value) || 0, text: '' }))
+  }
+}
+const die = t => ({
+  convexType: t, concaveType: t,
+  singleSlots: [{ kind: 'single', type: t }, { kind: 'single', type: t }],
+  dualSlots: [{ kind: 'dual', types: [t, t] }, { kind: 'dual', types: [t, t] }]
+})
+
+/** 開一場對戰，A 帶這一招，走到「第一擲已經判定完」為止。 */
+function openTurn(w, { copyRow }) {
+  const mv = toMove(w)
+  const foeMv = { ...toMove(w), id: 'FOE-1' }
+  const movesMap = { [mv.id]: mv, [foeMv.id]: foeMv }
+  const src = CHARA.find(c => c.name === w.chara_name) || CHARA[0]
+  const mk = (id, moveIds) => ({
+    id, name: id, type: w.waza_type, hp: Number(src.HP) || 120,
+    weaknesses: [], moves: moveIds, battleMoves: moveIds
+  })
+  const charA = mk('A1', [mv.id])
+  const charB = mk('B1', [foeMv.id])
+  const battle = useBattleState(ref(movesMap), ref([charA, charB]))
+  battle.resetGame()
+  battle.setDiceMode('virtual')          // ← 關鍵：app 擲骰
+  for (const [k, ch, ids] of [['A', charA, [mv.id]], ['B', charB, [foeMv.id]]]) {
+    const p = battle.state.players[k]
+    p.character = ch; p.moveIds = ids; p.hp = ch.hp; p.maxHp = ch.hp
+    p.loadout = [{ char: ch, moveIds: ids }]; p.stageIndex = 0
+    battle.setEnergyDice(k, [die(mv.type), die(mv.type), die(mv.type)])
+  }
+  battle.startBattle('A')
+  battle.state.turnCount = 2
+  battle.pickMove(mv.id)
+
+  const paid = mv.cost.map(c => (c === '無色' ? mv.type : c))
+  const multiRow = mv.chara.find(r => /^DAMAGE_EXTRA_\d+CHARADICE$/.test(r.type))
+  battle.setDiceRollResult(multiRow.orientations[0], paid, true, [], paid.map(t => [t]))
+  const dmgInfo = battle.computeDisplayDamage(mv, battle.state.players.A, battle.state.players.B)
+  // copyRow：模擬畫面傳進來的是另一份拷貝（參照對不上），這是真的會發生的情況。
+  const ce = copyRow ? JSON.parse(JSON.stringify(multiRow)) : multiRow
+  battle.resolveTurn({ kind: 'chara', ce, dmgInfo })
+  return battle
+}
+
+describe('合計 N 擲的招式', () => {
+  it('名冊裡找得到這類招式', () => {
+    expect(MULTI.length).toBeGreaterThanOrEqual(6)
+  })
+
+  it('虛擬骰下，剩下的每一擲都是真的擲（charaThrowTask），不是叫玩家自己填', () => {
+    const bad = []
+    for (const { w, n } of MULTI) {
+      const battle = openTurn(w, { copyRow: false })
+      const label = `${w.id} ${w.waza_name}（合計 ${n} 擲）`
+      if (battle.state.phase !== 'charaThrowTask') {
+        bad.push(`${label} → 停在 ${battle.state.phase}`)
+        continue
+      }
+      const task = battle.state.charaThrowTask
+      if (!task) { bad.push(`${label} → 沒有擲骰任務`); continue }
+      if (task.progress.total !== n) bad.push(`${label} → 總擲數 ${task.progress.total}，應為 ${n}`)
+      if (task.progress.index !== 2) bad.push(`${label} → 接著要擲第 ${task.progress.index} 次，應為第 2 次`)
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('第一擲算進去了 —— 它就是這回合本來擲的那一次', () => {
+    const bad = []
+    for (const { w, n } of MULTI) {
+      const battle = openTurn(w, { copyRow: false })
+      const hits = battle.state.charaThrowTask?.progress?.hits
+      if (hits !== 1) bad.push(`${w.id} ${w.waza_name} → 第一擲記成 ${hits} 次成功，應為 1`)
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('畫面傳進來的是另一份拷貝時，第一擲照樣算得到', () => {
+    // 參照比對擋不住這個：招式資料經過一次拷貝，玩家明明選了加成那一列，
+    // 第一擲卻被當成沒中，傷害少算一次。
+    const bad = []
+    for (const { w } of MULTI) {
+      const battle = openTurn(w, { copyRow: true })
+      const hits = battle.state.charaThrowTask?.progress?.hits
+      if (hits !== 1) bad.push(`${w.id} ${w.waza_name} → 拷貝的那一列沒算到（hits=${hits}）`)
+    }
+    expect(bad).toEqual([])
+  })
+})
