@@ -37,6 +37,7 @@ import { asset, bundled } from '../../data/assetPath'
 import logoUrl from '../../assets/logo.png'
 import { useCharacterData } from '../../composables/useCharacterData'
 import { useDiceTurn } from '../../composables/useDiceTurn'
+import BoardModeToggle from '../BoardModeToggle.vue'
 import { currentIdentity } from '../../data/currentPlayer'
 import { fallbackNameplate } from '../../game/playerNameplate'
 import PlayerBanner from '../tournament/PlayerBanner.vue'
@@ -1967,6 +1968,10 @@ onBeforeUnmount(() => {
       </svg>
     </button>
 
+    <!-- 切回 2D 版面。排在那兩顆旁邊同一條基準線上 —— 三顆都是「我想換個方式看」。
+         預覽模式沒有對戰可切，所以不出場。 -->
+    <BoardModeToggle v-if="live" class="b3d-btn b3d-mode" />
+
     <!-- 對戰 banner。自己在左、對手在右，中間 VS —— 格鬥遊戲那套版面，兩條血量對沖著
          畫，一眼看得出誰正在輸。左上角是返回、右上角是 App 的音量與語言，所以這一條
          貼著畫面最上緣橫跨整個寬度，從那兩塊下面穿過去。 -->
@@ -2240,6 +2245,15 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 .b3d-foehand.on { background: #AEFF3E; color: #2A2A2A; border-color: #AEFF3E; }
+/* 第三顆，接在查看對方招式右邊。尺寸要在這裡再寫一次：.b3d-btn 的 padding 會蓋過
+   元件自己那份，不重寫的話只有這一顆是圓角方塊。 */
+.b3d-mode {
+  position: absolute; z-index: 3;
+  left: 5.75rem; bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; justify-content: center;
+  width: 2.125rem; height: 2.125rem; padding: 0;
+  border-radius: 50%;
+}
 /* 開著的時候換成亮底深字 —— 這是個會停在某個狀態的開關，不是按一下就結束的動作。 */
 .b3d-view.on { background: #AEFF3E; color: #2A2A2A; border-color: #AEFF3E; }
 

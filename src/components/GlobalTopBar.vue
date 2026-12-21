@@ -7,12 +7,27 @@
      to guess which modes to hide behind — the collision is this component's to avoid, once,
      not every other screen's to rediscover by hardcoding the same `top/right` offset. -->
 <script setup>
+import { computed, inject } from 'vue'
 import LanguageSwitcher from './LanguageSwitcher.vue'
 import VolumeToggle from './VolumeToggle.vue'
+import BoardModeToggle from './BoardModeToggle.vue'
+import { BOARD_MODE } from '../composables/useBattleState'
+import { IN_TURN_PHASES } from '../game/turnSteps'
+
+// 2D 版面時這一列掛切回 3D 的按鈕。
+//
+// 3D 那邊按鈕在左下角（俯視、看對方招式旁邊），這裡不跟 —— 2D 的左下角是招式卡，
+// 按鈕放上去會蓋住其中一張。對戰以外的畫面不出現：沒有桌子可切。
+const battle = inject('battle', null)
+const show2dToggle = computed(() => {
+  if (!battle) return false
+  return battle.state.boardMode === BOARD_MODE.panel && IN_TURN_PHASES.includes(battle.state.phase)
+})
 </script>
 
 <template>
   <div class="global-topbar">
+    <BoardModeToggle v-if="show2dToggle" class="gtb-btn" />
     <VolumeToggle />
     <LanguageSwitcher />
   </div>
