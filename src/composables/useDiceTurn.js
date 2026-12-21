@@ -60,14 +60,20 @@ export function useDiceTurn() {
   // ── 這一擲有幾顆骰 ──────────────────────────────────────────────────────
   // 進化卡不用能量，桌上也就不該有能量骰。擲了也沒有人會去讀那幾顆 —— 只是在桌上多放
   // 三顆沒有意義的骰子，還讓人以為這一招要付費用。
+  // 基礎三顆，每進化一次多一顆（進化套組一盒五顆能量骰、三隻角色骰，剛好對得上
+  // 三個階段）。新的那顆在進化當下就生效 —— 角色骰站立多出來的那一回合用的是新的顆數。
+  const stageBonus = computed(() => p.value.stageIndex || 0)
   const energyCount = computed(() => {
     if (withEvolveDie.value) return 0
-    return Math.max(0, (isFirstTurn.value ? 2 : 3) + modSum(p.value, STEP.DICE_ROLL, 'diceCount'))
+    return Math.max(0, (isFirstTurn.value ? 2 : 3) + stageBonus.value + modSum(p.value, STEP.DICE_ROLL, 'diceCount'))
   })
   const hasChara = computed(() =>
     mv.value && mv.value.chara && mv.value.chara.length > 0 && !modOf(p.value, STEP.DICE_ROLL, 'charaDieBlocked'))
 
-  const configuredCount = computed(() => (p.value.energyDice || []).length || 3)
+  // 這一階段用得到的那幾顆。配骰時一次配滿五顆，但第四、第五顆要進化之後才解鎖 ——
+  // 不切的話開場就會被要求「選兩顆不擲」，而那兩顆根本還不該在桌上。
+  const availableDice = computed(() => (p.value.energyDice || []).slice(0, 3 + stageBonus.value))
+  const configuredCount = computed(() => availableDice.value.length || 3)
   // 這一招一顆能量骰都不擲的話，不是「少擲幾顆」而是根本不用 —— 不該停下來問玩家要留
   // 下哪幾顆（問了也選不完，確定鍵會永遠按不下去）。
   const mustDrop = computed(() =>
@@ -84,7 +90,7 @@ export function useDiceTurn() {
 
   /** 這一擲真正要丟的那幾顆（扣掉玩家指定不擲的，不足就循環取用）。 */
   function diceForThrow(energyDiceConfig) {
-    const kept = (energyDiceConfig || [])
+    const kept = (energyDiceConfig || availableDice.value)
       .map((die, i) => ({ die, i }))
       .filter(({ i }) => !dropped.value.includes(i))
     if (!kept.length) return []
@@ -178,7 +184,7 @@ export function useDiceTurn() {
     battle, online, state, t,
     mv, p, opp, dmgInfo, isFirstTurn, isMyTurn, appRollsDice,
     withEvolveDie, evolveFace, evolveAnswered, evolveLabel, canReportEvolve, reportEvolve,
-    energyCount, hasChara, configuredCount, mustDrop, dropped, choosingDice, toggleDropped,
+    energyCount, hasChara, configuredCount, availableDice, stageBonus, mustDrop, dropped, choosingDice, toggleDropped,
     resetDropped, diceForThrow, rerollsLeft, canReroll,
     moveBlockOf, pickedByOpponent, amActor, canPickMove, canResolveRoll,
     canSucceed, canFail, charaAvailable, successOnlyDisabled, charaHighlighted,

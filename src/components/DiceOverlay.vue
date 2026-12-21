@@ -19,7 +19,7 @@ const {
   battle, online, state, t,
   mv, p, opp, dmgInfo, isFirstTurn, isMyTurn, appRollsDice,
   withEvolveDie, evolveFace, evolveAnswered, evolveLabel, canReportEvolve, reportEvolve,
-  energyCount, hasChara, configuredCount, mustDrop, dropped, choosingDice, toggleDropped,
+  energyCount, hasChara, configuredCount, availableDice, mustDrop, dropped, choosingDice, toggleDropped,
   resetDropped, diceForThrow, rerollsLeft, canReroll,
   canSucceed, canFail, charaAvailable, successOnlyDisabled, charaHighlighted,
   pickSuccessOnly, pickChara, pickFail, goBack
@@ -102,7 +102,7 @@ async function throwDice() {
   rerollingChara.value = false
   rolling.value = true
   try {
-    const { rollDice, faces } = await buildThrowFaces(p.value.energyDice)
+    const { rollDice, faces } = await buildThrowFaces(availableDice.value)
     lastRollDice = rollDice
     await diceCanvasRef.value.setDice(faces)
   } finally {
@@ -202,7 +202,7 @@ async function throwRerollDice() {
     // This client threw the original roll, so it still has the die configurations. Falling
     // back to the player's configured set covers a reload mid-turn, where the textures are
     // the same anyway — the dice never change during a match.
-    const config = lastRollDice.length ? lastRollDice : diceForThrow(p.value.energyDice)
+    const config = lastRollDice.length ? lastRollDice : diceForThrow(availableDice.value)
     const subset = indices.map(i => config[i])
     const faces = await Promise.all(subset.map(buildEnergyDieFaces))
     const results = await diceCanvasRef.value.setDice(faces)
@@ -224,7 +224,7 @@ async function throwRerollDice() {
 // see the module doc comment above.
 async function playOpponentReplay(transforms) {
   await waitForCanvas(oppDiceCanvasRef)
-  const { faces } = await buildThrowFaces(p.value.energyDice)
+  const { faces } = await buildThrowFaces(availableDice.value)
   oppDiceCanvasRef.value?.replay(faces, transforms)
 }
 watch(() => state.diceTransforms, transforms => {

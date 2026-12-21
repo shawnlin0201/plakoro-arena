@@ -26,7 +26,21 @@ function cloneDie(die) {
   }
 }
 
-const dice = ref(props.initialDice ? props.initialDice.map(cloneDie) : [randomDie(), randomDie(), randomDie()])
+// 一次配滿五顆。
+//
+// 基礎三顆，每進化一次多一顆 —— 進化套組一盒剛好五顆能量骰、三隻角色骰，對得上
+// 三個階段。第四、第五顆要進化之後才上桌（見 useDiceTurn 的 availableDice）。
+//
+// 一次問完而不是進化時才跳出來問：進化發生在對手等著的時候，那不是停下來配骰的時機。
+// 沒帶進化卡的人也會看到五格，那兩格就是永遠用不到 —— 比「配到一半被打斷」好。
+const DICE_SLOTS = 5
+const BASE_SLOTS = 3
+const dice = ref(
+  Array.from({ length: DICE_SLOTS }, (_, i) => {
+    const seed = props.initialDice && props.initialDice[i]
+    return seed ? cloneDie(seed) : randomDie()
+  })
+)
 
 const CELL = 2.5
 const FACE_LABEL_KEYS = {
@@ -166,7 +180,11 @@ function confirm() {
 
       <div style="display:flex; flex-direction:column; gap:0.625rem; padding:0 0.625rem;">
         <div v-for="(die, di) in dice" :key="di" class="select-card" style="width:100%; align-items:stretch; padding:0.75rem;">
-          <div style="font-size:0.8125rem; font-weight:800; padding-bottom:0.375rem;">{{ t('diceBuilder.die', { n: di + 1 }) }}</div>
+          <div style="font-size:0.8125rem; font-weight:800; padding-bottom:0.375rem; display:flex; gap:0.375rem; align-items:center;">
+            <span>{{ t('diceBuilder.die', { n: di + 1 }) }}</span>
+            <!-- 進化之後才上桌的那兩顆。標出來，不然會以為開場就擲五顆。 -->
+            <span v-if="di >= BASE_SLOTS" class="evo-slot-tag">{{ t('energyDice.afterEvolve', { n: di - BASE_SLOTS + 1 }) }}</span>
+          </div>
           <div style="display:grid; grid-template-columns: repeat(6, 1fr); gap:0.375rem;">
             <div v-for="row in FACE_ROWS" :key="row.key" style="display:flex; flex-direction:column; align-items:center; gap:0.125rem;">
               <span style="font-size:0.5625rem; font-weight:800; color:var(--sub);">{{ t('diceBuilder.face.' + row.labelKey) }}</span>
@@ -275,3 +293,15 @@ function confirm() {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 進化之後才上桌的那兩顆，用進化色標一下。 */
+.evo-slot-tag {
+  font-size: 0.625rem;
+  font-weight: 800;
+  padding: 0.125rem 0.375rem;
+  border-radius: 999px;
+  background: var(--t-進化, #CBB7F0);
+  color: #2A2A2A;
+}
+</style>

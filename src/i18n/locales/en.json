@@ -85,7 +85,8 @@
   "energyDice": {
     "title": "Set up your energy dice",
     "hint": "Tap any face to change its energy — these 3 dice get thrown for the whole match.",
-    "confirm": "Done"
+    "confirm": "Done",
+    "afterEvolve": "After evo {n}"
   },
   "moveSelect": {
     "title": "Choose 4 moves for {name}",

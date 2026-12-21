@@ -85,7 +85,8 @@
   "energyDice": {
     "title": "設定你的能量骰",
     "hint": "點任一面調整能量，整場對戰都會用這 3 顆骰子擲骰。",
-    "confirm": "完成設定"
+    "confirm": "完成設定",
+    "afterEvolve": "進化{n}後"
   },
   "moveSelect": {
     "title": "為{name}選擇4個招式",
