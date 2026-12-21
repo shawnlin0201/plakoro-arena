@@ -29,6 +29,9 @@ import { moveVfx } from '../../game/moveVfx'
 import { asset, bundled } from '../../data/assetPath'
 import logoUrl from '../../assets/logo.png'
 import { useCharacterData } from '../../composables/useCharacterData'
+import { currentIdentity } from '../../data/currentPlayer'
+import { fallbackNameplate } from '../../game/playerNameplate'
+import PlayerBanner from '../tournament/PlayerBanner.vue'
 
 const emit = defineEmits(['back'])
 const { t } = useI18n()
@@ -37,8 +40,10 @@ const canvasRef = ref(null)
 // 系統設定說要少一點動畫就不轉。這種持續的背景動作正是那個設定在講的東西。
 const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 // 給 DOM 那層的提示文字用：0 挑招式、1 已放上、2 備擲。
-const step = ref(0)
 const rolled = ref(null)
+// 擲骰結果看完了沒。讀數是給人對照桌上那幾顆骰子的，對完就該讓路 —— 但不能自己消失，
+// 多久算「看完」只有看的人知道。所以留一顆關閉鍵，關掉為止都還在。
+const resultClosed = ref(false)
 // 放在出招槽上的那一招，與擲完之後要選的那一步。
 const playedMove = ref(null)
 const picked = ref(null)
@@ -320,7 +325,7 @@ const BUILDINGS = [
 // 球場外面那圈廣場上，放得下。
 // 厚度是真的卡片的厚度，不是積木 —— 厚了之後骰子停在卡上會明顯歪一邊，而且卡邊的
 // 陰影會像一塊磚頭躺在桌上。
-const SLAB = { w: 1.85, h: 0.07, d: 1.23 }
+const SLAB = { w: 2.2, h: 0.07, d: 1.23 }
 // 圓角不能超過最短邊的一半，不然 RoundedBoxGeometry 會自己扭掉。
 const CARD_R = Math.min(0.04, SLAB.h * 0.4)
 // 角色卡跟招式是同一種長方體 —— 實體上它們就是同一疊卡，差別在卡面印什麼。
@@ -329,7 +334,7 @@ const CHARA_CARD = { ...SLAB }
 const HAND_Z = HALF_D + 0.95
 // 間距抓得比卡寬再多一點點，四張剛好排滿鏡頭框得到的寬度 —— 再寬出去，最外側兩張的
 // 名字就會被螢幕切掉（手牌離鏡頭近，透視會把它放大，比球場邊界更早出框）。
-const HAND_X = [-2.87, -0.957, 0.957, 2.87]
+const HAND_X = [-3.5, -1.1725, 1.1725, 3.5]
 // 半場是寬扁的，所以同一半裡的東西是左右排開，不是前後疊著：
 // 出招槽在左、角色卡在中、骰子在右。對手整組是鏡像（他的左手邊就是我們看到的右邊）。
 const MY_SLOT = new THREE.Vector3(-2.6, 0, 1.45)
@@ -350,11 +355,11 @@ const SNAP_RADIUS = 1.3
 // 本來就是背景，讓它溢出畫面，螢幕才留給球場跟卡片。
 // 比剛好框得住再大一點：鏡頭會左右擺，擺到底的時候靠近鏡頭那一側會被放大，剛好框住
 // 的東西就會被切掉。留多少跟擺幅成正比 —— 擺幅砍一半，這裡也跟著收回來一些。
-const FIT_RADIUS = 4.25
+const FIT_RADIUS = 4.5
 const FIT_TARGET = new THREE.Vector3(0, 0, 0.70)
 // 視線方向（從目標往相機），決定俯角。約 48° —— 還看得到卡片與骰子的厚度，但卡面
 // 已經接近正對鏡頭，字不會被壓扁。再低下去（更斜）字就開始難讀，那是上一版的問題。
-const VIEW_DIR = new THREE.Vector3(0, 0.74, 0.67).normalize()
+const VIEW_DIR = new THREE.Vector3(0, 0.64, 0.67).normalize()
 
 // 骰子直接在這張桌上擲，不另開畫面 —— 物理世界就長在這個場景裡，桌面本身是地面。
 // 規則跟 useDiceRoll3D 一致：重力 -50、四面看不見的牆、速度掉到門檻以下才算停。
@@ -400,7 +405,76 @@ const gather = new THREE.Vector3(2.55, HOLD_HEIGHT, 1.5)
 let renderer, scene, camera, raf = null, ro = null
 const disposables = []
 let slabs = []          // { mesh, home, dragging, placed, lift, target }
+// 只能看、不能拖的卡：對手的四張手牌與兩張角色卡。點一下一樣會拿到鏡頭前面。
+// 跟 slabs 分開是因為 slabs 是「我可以操作的東西」，這一組不是 —— 混在一起的話
+// 拖曳的程式會開始需要到處判斷「這張是不是我的」。
+let viewOnly = []       // { mesh, home }
 let dragging = null
+// 點一下（不是拖）會把卡片拿到鏡頭前面給人看清楚。再點一下（點哪裡都算）收回去。
+// 是陣列不是單張：左下角那顆「查看對方招式」會一次攤開四張。
+let presented = []
+// 對手那四張的參照，給那顆按鈕用。
+let foeHandCards = []
+const PRESENT_DIST = 4
+const PRESENT_GAP = 0.35
+// 卡面朝上（+Y），要讓它朝向鏡頭就得把 +Y 轉到鏡頭自己的 +Z（+Z 是鏡頭的「後方」，
+// 也就是看的人那一側）。繞 X 軸轉 +90°：Y → (0, cos90, sin90) = +Z。
+// 轉 -90° 會送到 -Z，那是鏡頭看出去的方向 —— 結果會看到卡背。
+const FACE_CAMERA_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)
+const FLAT_Q = new THREE.Quaternion()
+const presentPos = new THREE.Vector3()
+const presentQ = new THREE.Quaternion()
+const presentScale = new THREE.Vector3()
+
+/**
+ * 幾張卡要在鏡頭前排成幾欄幾列、每張多大。
+ *
+ * 倍率是算出來的，不是寫死：直的螢幕水平空間窄得多（可視寬度只有高度的 0.46 倍），
+ * 同一個倍率在桌機剛好、在手機上四張就疊在一起。欄數也跟著螢幕方向走 —— 直的排成
+ * 一直行，橫的排 2×2。
+ */
+function presentLayout(n) {
+  const cols = n === 1 ? 1 : (camera.aspect >= 1 ? 2 : 1)
+  const rows = Math.ceil(n / cols)
+  const vh = PRESENT_DIST * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+  const vw = vh * camera.aspect
+  // banner 蓋住畫面上緣，所以可用的高度要扣掉它，整組也跟著往下移半個 banner ——
+  // 置中在「整個畫面」的話，上排會有一截躲在 banner 後面。
+  const canvasPx = renderer?.domElement?.clientHeight || 1
+  const bannerWorld = (bannerPx / canvasPx) * 2 * vh
+  const usableH = 2 * vh - bannerWorld
+  const scale = Math.min(
+    (2 * vw * 0.9 - PRESENT_GAP * (cols - 1)) / (cols * SLAB.w),
+    (usableH * 0.9 - PRESENT_GAP * (rows - 1)) / (rows * SLAB.d)
+  )
+  return { cols, rows, scale, shiftY: -bannerWorld / 2 }
+}
+
+// 一張卡這一幀該在哪、朝哪、多大。展示中就排到鏡頭前面，否則回自己的位置躺平。
+function aimCard(card, home) {
+  const i = presented.indexOf(card)
+  if (i === -1) {
+    presentPos.copy(home)
+    presentQ.copy(FLAT_Q)
+    presentScale.setScalar(1)
+    return
+  }
+  const { cols, rows, scale, shiftY } = presentLayout(presented.length)
+  const col = i % cols
+  const row = Math.floor(i / cols)
+  presentPos.set(
+    (col - (cols - 1) / 2) * (SLAB.w * scale + PRESENT_GAP),
+    ((rows - 1) / 2 - row) * (SLAB.d * scale + PRESENT_GAP) + shiftY,
+    -PRESENT_DIST
+  ).applyQuaternion(camera.quaternion).add(camera.position)
+  presentQ.copy(camera.quaternion).multiply(FACE_CAMERA_Q)
+  presentScale.setScalar(scale)
+}
+
+// 按下去到放開之間手指移動了多少。小於這個距離算「點一下」，不是拖 ——
+// 手指按在螢幕上本來就不可能完全不動，閾值太小會讓每次點擊都變成微幅拖曳。
+const TAP_SLOP = 6
+let downAt = null
 let dragOffset = new THREE.Vector3()
 const pointerNDC = new THREE.Vector2()
 const raycaster = new THREE.Raycaster()
@@ -665,9 +739,22 @@ function hpColor(who) {
   const pct = Math.max(0, who.hp) / who.hpMax
   return pct > 0.5 ? '#AEFF3E' : pct > 0.25 ? '#FBC200' : '#E72148'
 }
+// 誰在打這一場。角色是誰跟「人」是誰是兩回事 —— banner 上少了這一行，兩邊就只剩寶可夢
+// 在對打，看不出是哪兩個人。
+//
+// 自己這邊讀真的身分（沒登入就是訪客）；對手是寫死的假資料，這一頁沒有對戰狀態，
+// 對手不存在。接上線上對戰之後，兩邊都從房間裡的玩家讀。
+// 用 fallbackNameplate 組，不是自己拼一個物件：名牌的欄位（頭像、旗子、稱號、勝率、
+// 獎牌、代號）是一整組，缺一欄 PlayerBanner 就少畫一塊。這裡只要「形狀對」。
+const MY_PLATE = computed(() => fallbackNameplate({
+  name: currentIdentity.value.name || t('battle3d.guestTrainer'),
+  code: currentIdentity.value.code
+}))
+const FOE_PLATE = fallbackNameplate({ name: 'RIVAL', code: 'P000042' })
+
 const vsSides = computed(() => [
-  { key: 'me', who: ME, bench: MY_BENCH },
-  { key: 'foe', who: FOE, bench: FOE_BENCH }
+  { key: 'me', who: ME, bench: MY_BENCH, plate: MY_PLATE.value },
+  { key: 'foe', who: FOE, bench: FOE_BENCH, plate: FOE_PLATE }
 ].map(s => ({ ...s, pct: Math.max(0, Math.min(1, s.who.hp / s.who.hpMax)) * 100, color: hpColor(s.who) })))
 
 // 血條會被打掉血，所以要能重畫。texture() 畫一次就完了，這裡自己留著 canvas 跟
@@ -801,8 +888,10 @@ function init() {
   addFlat(slotTexture(t('battle3d.slotMine')), MY_SLOT.x, MY_SLOT.z, SLAB.w + 0.3, SLAB.d + 0.3)
   addFlat(slotTexture(t('battle3d.slotFoe')), FOE_SLOT.x, FOE_SLOT.z, SLAB.w + 0.3, SLAB.d + 0.3)
 
-  // 角色卡是平躺在桌上的，跟實體玩法一樣 —— 不是立牌。對手那張轉 180°，因為桌子
-  // 是兩個人面對面坐，他的卡對著他自己。
+  // 角色卡是平躺在桌上的，跟實體玩法一樣 —— 不是立牌。
+  //
+  // 對手那張不轉 180°：實體桌上它是對著他自己的，但這裡只有一個人在看螢幕，照實體
+  // 擺等於要人把手機轉過來才讀得到對手的卡。兩邊都朝向鏡頭，看的人才讀得完整桌。
   const charaCard = (who, at, flip) => {
     const mesh = new THREE.Mesh(
       new RoundedBoxGeometry(CHARA_CARD.w, CHARA_CARD.h, CHARA_CARD.d, 3, CARD_R),
@@ -818,8 +907,9 @@ function init() {
     scene.add(mesh)
     return mesh
   }
-  charaCard(ME, MY_CHARA_POS, false)
-  charaCard(FOE, FOE_CHARA_POS, true)
+  // 角色卡也能點開來看 —— 上面印著血量與弱點，那是對戰中真的會想確認的東西。
+  viewOnly.push({ mesh: charaCard(ME, MY_CHARA_POS, false), home: MY_CHARA_POS.clone().setY(CHARA_CARD.h / 2) })
+  viewOnly.push({ mesh: charaCard(FOE, FOE_CHARA_POS, false), home: FOE_CHARA_POS.clone().setY(CHARA_CARD.h / 2) })
 
   // 血條貼在角色卡旁邊，離它近到不用找。
   addFlat(hpTexture(ME), MY_CHARA_POS.x, MY_CHARA_POS.z + CHARA_CARD.d / 2 + 0.28, CHARA_CARD.w, 0.42)
@@ -929,6 +1019,7 @@ function init() {
   })
 
   // 對手的手牌。擺著給人看而已，不能拖 —— 這個原型只做自己這一邊的操作。
+  // 跟角色卡同一個理由，不轉 180°：卡面朝向看螢幕的人，不是朝向桌子對面那個座位。
   FOE_HAND.forEach((mv, i) => {
     const mesh = new THREE.Mesh(
       new RoundedBoxGeometry(SLAB.w, SLAB.h, SLAB.d, 3, CARD_R),
@@ -938,9 +1029,12 @@ function init() {
       )
     )
     mesh.position.set(-HAND_X[i], SLAB.h / 2, -HAND_Z)
-    mesh.rotation.y = Math.PI
     mesh.castShadow = true
     scene.add(mesh)
+    // 同一個物件進兩個陣列，不是各建一個 —— 展示用 indexOf 比對參照，兩份的話永遠對不上。
+    const card = { mesh, home: mesh.position.clone() }
+    viewOnly.push(card)
+    foeHandCards.push(card)
   })
 
   // 骰子：3 顆能量骰 + 1 顆角色骰。面是非同步建的（要載入屬性圖示），這一頁其餘部分
@@ -1112,11 +1206,39 @@ const swingDir = new THREE.Vector3()
 let camDist = 10
 let swingT = 0
 
+const TOP_DIR = new THREE.Vector3(0, 1, 0.0015).normalize()   // 角度，見下面說明
+// ── 俯視（左下角那顆按鈕）的三個參數。斜角那組在 356～360 行，兩套各自獨立。 ──
+//
+// 角度。z 不要設成 0：視線跟鏡頭的 up 向量平行時 lookAt 算不出朝向，畫面會隨機翻。
+// 0.0015 是「幾乎垂直但有定義」的最小值；加大會帶一點後仰（0.2 左右就看得出傾角）。
+const TOP_FIT_TARGET = new THREE.Vector3(0, 0, -0.5)     // 對準哪裡：z 正→自己這邊，負→對手那邊
+const TOP_FIT_RADIUS = 5.5                            // 遠近：加大→退遠、東西變小
+const topDown = ref(false)
+// 「查看對方招式」是個會停在狀態的開關，所以按鈕要跟著亮。展示本身存在 presented，
+// 這個 ref 只負責按鈕的樣子 —— 點畫面收起來時要一起歸零（見 onPointerDown）。
+const foeHandOpen = ref(false)
+function toggleFoeHand() {
+  foeHandOpen.value = !foeHandOpen.value
+  presented = foeHandOpen.value ? [...foeHandCards] : []
+}
+// 現在實際用的視角，每一幀往目標靠一點 —— 直接切換會像跳接，看不出鏡頭去了哪裡。
+const viewDir = VIEW_DIR.clone()
+
+// 鏡頭的目標點與距離也跟著視角走，跟 viewDir 用同一個 lerp 的節奏 —— 三者不同步的話，
+// 切換過程中會看到畫面先飄到一邊再拉回來。
+const camTarget = FIT_TARGET.clone()
+let camRadius = FIT_RADIUS
+
 function placeCamera() {
-  const a = Math.sin((swingT / SWING_PERIOD) * Math.PI * 2) * SWING
-  swingDir.copy(VIEW_DIR).applyAxisAngle(Y_AXIS, a)
-  camera.position.copy(FIT_TARGET).addScaledVector(swingDir, camDist)
-  camera.lookAt(FIT_TARGET)
+  const toTop = topDown.value
+  viewDir.lerp(toTop ? TOP_DIR : VIEW_DIR, 0.12).normalize()
+  camTarget.lerp(toTop ? TOP_FIT_TARGET : FIT_TARGET, 0.12)
+  camRadius += ((toTop ? TOP_FIT_RADIUS : FIT_RADIUS) - camRadius) * 0.12
+  // 俯視時不擺動：正上方看的是版面，擺動只會讓整張桌子在轉。
+  const a = toTop ? 0 : Math.sin((swingT / SWING_PERIOD) * Math.PI * 2) * SWING
+  swingDir.copy(viewDir).applyAxisAngle(Y_AXIS, a)
+  camera.position.copy(camTarget).addScaledVector(swingDir, camDist * (camRadius / FIT_RADIUS))
+  camera.lookAt(camTarget)
 }
 
 function resize() {
@@ -1141,16 +1263,31 @@ function animate(now = performance.now()) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000 || 0.016)
   lastFrame = now
 
-  // 手上有東西的時候不轉。轉動會讓指標底下的那一格一直在移動，拖卡片跟搖骰子都會
-  // 變成在追一個會跑的目標。時間只在沒人操作時累加，所以放手之後是從原本的相位接著
-  // 走，不會跳一下。
-  if (!dragging && !holding && !reduceMotion) swingT += dt
+  // 拖卡片的時候不轉：卡要放進出招槽那個框裡，轉動會讓目標在指標底下一直移動，變成
+  // 在追一個會跑的東西。
+  //
+  // 搖骰子的時候照轉。骰子不用對準任何框 —— 握著只是為了甩出去，底下那一格飄一點點
+  // 不影響結果，而擺動停住反而會讓「握著的那幾秒」看起來像畫面卡住了。
+  //
+  // 時間只在不拖卡片時累加，所以放手之後是從原本的相位接著走，不會跳一下。
+  if (!dragging && !reduceMotion) swingT += dt
   placeCamera()
 
   // 位置一律用 lerp 追 target，所以放下去是滑過去的，不是瞬移。
+  // 展示中的卡改追鏡頭前面那個格子 —— 鏡頭會擺動，所以每一幀都要重算，不能只算一次。
+  const settle = card => {
+    card.mesh.position.lerp(presentPos, 0.22)
+    card.mesh.quaternion.slerp(presentQ, 0.22)
+    card.mesh.scale.lerp(presentScale, 0.22)
+  }
   slabs.forEach(s => {
     if (s === dragging) return
-    s.mesh.position.lerp(s.target, 0.22)
+    aimCard(s, s.target)
+    settle(s)
+  })
+  viewOnly.forEach(c => {
+    aimCard(c, c.home)
+    settle(c)
   })
 
   if (world) {
@@ -1181,7 +1318,8 @@ function animate(now = performance.now()) {
       const r = readResult()
       rolled.value = r
       picked.value = null
-      step.value = 3
+      // 新的一擲，上一次關掉的狀態不該跟著延續。
+      resultClosed.value = false
     }
   }
 
@@ -1440,6 +1578,13 @@ async function pickResult(kind, ce = null) {
 }
 
 function onPointerDown(e) {
+  // 展示中：點哪裡都是收回去，不開始任何拖曳。
+  if (presented.length) {
+    presented = []
+    foeHandOpen.value = false
+    return
+  }
+  downAt = { x: e.clientX, y: e.clientY }
   setNDC(e)
   const onDice = raycaster.intersectObjects(dice.map(d => d.mesh), false)
   if (onDice.length > 0) {
@@ -1448,10 +1593,16 @@ function onPointerDown(e) {
     holding = true
     settleAt = 0
     rolled.value = null
-    step.value = 2
     canvasRef.value.setPointerCapture(e.pointerId)
     trackPointer(e, true)
     moveGather(e)
+    return
+  }
+  // 對手的牌與角色卡只能看。先問它們 —— 它們不進拖曳流程，點到就直接展示。
+  const look = raycaster.intersectObjects(viewOnly.map(c => c.mesh), false)
+  if (look.length > 0) {
+    const card = viewOnly.find(c => c.mesh === look[0].object)
+    if (card) presented = [card]
     return
   }
   const hits = raycaster.intersectObjects(slabs.map(s => s.mesh), false)
@@ -1487,6 +1638,13 @@ function onPointerUp(e) {
   if (!dragging) return
   const slab = dragging
   dragging = null
+  // 幾乎沒移動 → 這是點一下，不是拖。把卡拿到鏡頭前面，位置維持原狀。
+  if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < TAP_SLOP) {
+    downAt = null
+    presented = [slab]
+    return
+  }
+  downAt = null
   const flat = new THREE.Vector3(slab.mesh.position.x, 0, slab.mesh.position.z)
   if (flat.distanceTo(MY_SLOT) <= SNAP_RADIUS) {
     // 一次只有一張在槽上，所以先把原本那張趕回手上。
@@ -1499,12 +1657,10 @@ function onPointerUp(e) {
     slab.placed = true
     slab.target = new THREE.Vector3(MY_SLOT.x, SLAB.h / 2, MY_SLOT.z)
     playedMove.value = slab.mv
-    step.value = 1
   } else {
     slab.placed = false
     slab.target = slab.home.clone()
     if (!slabs.some(s => s.placed)) {
-      step.value = 0
       playedMove.value = null
     }
   }
@@ -1585,25 +1741,32 @@ function throwDice() {
   settleAt = performance.now() + 500
 }
 
-function reset() {
-  slabs.forEach(s => {
-    s.placed = false
-    s.target = s.home.clone()
-  })
-  step.value = 0
-  rolled.value = null
-  playedMove.value = null
-  picked.value = null
-}
 
-// 對戰 banner 佔掉畫面最上緣，所以 App 右上角那一列（音量、語言）要讓開。數字留在這裡
-// 而不是寫進 GlobalTopBar —— banner 多高只有這一頁知道，寫在那邊兩邊會各自飄。
-const TOPBAR_OFFSET = '3.5rem'
+// 對戰 banner 佔掉畫面最上緣，所以返回鍵與 App 右上角那一列（音量、語言）都要讓開。
+//
+// 讓多少是量出來的，不是寫死一個 rem —— banner 的內容會變（玩家名牌、三隻角色、
+// 血條），寫死的數字遲早跟實際高度對不上，而對不上的徵兆是兩顆按鈕被壓在名牌底下。
+const vsRef = ref(null)
+let vsRo = null
+// banner 實際佔掉的高度（px）。除了推開右上角那一列，展示卡片時也要讓開它 ——
+// 不讓的話，攤開的卡會有一截躲在 banner 後面。
+let bannerPx = 0
+function syncTopbarOffset() {
+  const h = vsRef.value?.offsetHeight
+  if (!h) return
+  bannerPx = h
+  document.documentElement.style.setProperty('--topbar-offset', `${h + 6}px`)
+}
 onMounted(() => {
-  document.documentElement.style.setProperty('--topbar-offset', TOPBAR_OFFSET)
+  syncTopbarOffset()
+  if (vsRef.value && typeof ResizeObserver !== 'undefined') {
+    vsRo = new ResizeObserver(syncTopbarOffset)
+    vsRo.observe(vsRef.value)
+  }
   init()
 })
 onBeforeUnmount(() => {
+  vsRo?.disconnect()
   document.documentElement.style.removeProperty('--topbar-offset')
   if (raf) cancelAnimationFrame(raf)
   if (ro) ro.disconnect()
@@ -1634,36 +1797,68 @@ onBeforeUnmount(() => {
          並排的話在手機寬度下會被蓋住。 -->
     <div class="b3d-top">
       <button class="b3d-btn" @click="emit('back')">← {{ t('common.back') }}</button>
-      <span class="b3d-tag">{{ t('battle3d.mock') }}</span>
     </div>
+
+    <!-- 俯視切換。點了鏡頭升到正上方，看得到整個版面；再點一次回到原本的斜角。 -->
+    <button
+      class="b3d-btn b3d-view"
+      :class="{ on: topDown }"
+      :aria-pressed="topDown"
+      :title="t('battle3d.topDown')"
+      @click="topDown = !topDown"
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+    </button>
+
+    <!-- 一次攤開對手的四張招式。擺在俯視鍵旁邊：兩顆都是「我想看清楚一點」的操作。 -->
+    <button
+      class="b3d-btn b3d-foehand"
+      :class="{ on: foeHandOpen }"
+      :aria-pressed="foeHandOpen"
+      :title="t('battle3d.foeHand')"
+      @click="toggleFoeHand"
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="5" width="7" height="14" rx="1.5" />
+        <rect x="14" y="5" width="7" height="14" rx="1.5" />
+      </svg>
+    </button>
 
     <!-- 對戰 banner。自己在左、對手在右，中間 VS —— 格鬥遊戲那套版面，兩條血量對沖著
          畫，一眼看得出誰正在輸。左上角是返回、右上角是 App 的音量與語言，所以這一條
          貼著畫面最上緣橫跨整個寬度，從那兩塊下面穿過去。 -->
-    <div class="b3d-vs">
+    <div ref="vsRef" class="b3d-vs">
       <div v-for="side in vsSides" :key="side.key" class="b3d-vs-side" :class="side.key">
-        <div class="b3d-vs-team">
-          <img :src="asset(side.who.art)" class="b3d-vs-face" :alt="side.who.name">
-          <!-- 還沒上場的兩隻。對手的還沒翻開前只畫一個問號 —— 畫了圖等於洩底牌。 -->
-          <span v-for="(b, i) in side.bench" :key="i" class="b3d-vs-bench" :class="{ hidden: !b.revealed }">
-            <img v-if="b.revealed" :src="asset(b.art)" class="b3d-vs-bench-img" :alt="b.name">
-            <template v-else>?</template>
-          </span>
-        </div>
-        <div class="b3d-vs-meta">
-          <div class="b3d-vs-line">
+        <!-- 外側一半：玩家名牌，賽事那邊同一個元件（tournament/PlayerBanner）。 -->
+        <div class="b3d-vs-plate"><PlayerBanner :nameplate="side.plate" /></div>
+
+        <!-- 內側一半：上面一排角色，下面一條血量。 -->
+        <div class="b3d-vs-col">
+          <!-- 上場的那隻先圖後名，備戰的兩隻縮小排在後面 —— 誰在場上要第一眼看到，
+               後面那兩隻是「還有誰」。對手還沒派出來的畫問號，畫了圖等於洩底牌。 -->
+          <div class="b3d-vs-chars">
+            <img :src="asset(side.who.art)" class="b3d-vs-face" :alt="side.who.name">
             <span class="b3d-vs-name">{{ side.who.name }}</span>
-            <span class="b3d-vs-num">{{ Math.max(0, side.who.hp) }}<span class="b3d-vs-max">/{{ side.who.hpMax }}</span></span>
+            <span v-for="(b, i) in side.bench" :key="i" class="b3d-vs-bench" :class="{ hidden: !b.revealed }">
+              <img v-if="b.revealed" :src="asset(b.art)" class="b3d-vs-bench-img" :alt="b.name">
+              <template v-else>?</template>
+            </span>
           </div>
-          <div class="b3d-vs-track">
-            <div class="b3d-vs-fill" :style="{ width: side.pct + '%', background: side.color }"></div>
+          <div class="b3d-vs-hp">
+            <div class="b3d-vs-track">
+              <div class="b3d-vs-fill" :style="{ width: side.pct + '%', background: side.color }"></div>
+            </div>
+            <span class="b3d-vs-num">{{ Math.max(0, side.who.hp) }}<span class="b3d-vs-max">/{{ side.who.hpMax }}</span></span>
           </div>
         </div>
       </div>
       <div class="b3d-vs-badge">VS</div>
     </div>
-
-    <button class="b3d-btn b3d-reset" @click="reset">{{ t('battle3d.reset') }}</button>
 
     <!-- 擲完要選這一擲算什麼。照現有出招畫面那套（components/DiceOverlay.vue）：
          成功（無加成）、各條角色骰效果、或能量不足出招失敗。沒擲中的效果照樣列出來但
@@ -1712,7 +1907,7 @@ onBeforeUnmount(() => {
     >-{{ d.amount }}</div>
 
     <!-- 選完之後把結果留在畫面上，骰子維持在桌上原地。 -->
-    <div v-if="rolled" class="b3d-result">
+    <div v-if="rolled && !resultClosed" class="b3d-result">
       <img v-for="(ty, i) in rolled.energy" :key="i" :src="asset(`image/ICON/${ty}.png`)" class="b3d-chip" :alt="ty">
       <img v-if="rolled.chara" :src="asset(`image/ICON/${rolled.chara}.png`)" class="b3d-chip big" :alt="rolled.chara">
       <span v-if="picked" class="b3d-result-text">
@@ -1720,13 +1915,14 @@ onBeforeUnmount(() => {
           : picked.kind === 'success' ? t('battle3d.success')
           : picked.ce.text }}
       </span>
+      <button class="b3d-result-close" :aria-label="t('common.confirm')" @click="resultClosed = true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      </button>
     </div>
 
-    <div class="b3d-hint">
-      <span :class="{ on: step === 0 }">1. {{ t('battle3d.step1') }}</span>
-      <span :class="{ on: step === 1 }">2. {{ t('battle3d.step2') }}</span>
-      <span :class="{ on: step >= 2 }">3. {{ t('battle3d.step3') }}</span>
-    </div>
   </div>
 </template>
 
@@ -1742,10 +1938,10 @@ onBeforeUnmount(() => {
 .b3d-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .b3d-top {
   position: absolute; z-index: 2;
-  top: calc(3.5rem + env(safe-area-inset-top, 0px)); left: 0.5rem;
+  /* 跟 App 右上角那一列讓開同樣的距離（見 syncTopbarOffset），兩邊不會各自算。 */
+  top: calc(var(--topbar-offset, 0.375rem) + env(safe-area-inset-top, 0px)); left: 0.5rem;
   display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem;
 }
-/* 畫面四周是淺色底，所以這兩塊沒有底的字用 --sub，跟其他畫面的次要字同一個灰。 */
 /* ── 對戰 banner ──────────────────────────────────────────────────────────
    格鬥遊戲那套：兩條血量貼著畫面上緣對沖，中間一個 VS。
 
@@ -1754,9 +1950,14 @@ onBeforeUnmount(() => {
 .b3d-vs {
   position: absolute; z-index: 3;
   top: env(safe-area-inset-top, 0px); left: 0; right: 0;
-  display: flex; align-items: stretch; gap: 0.375rem;
-  padding: 0.375rem 0.5rem 0.5rem;
-  background: linear-gradient(to bottom, rgba(26, 26, 24, .78), rgba(26, 26, 24, .5) 70%, transparent);
+  /* 名牌貼齊畫面外框，左右與上緣都不留空 —— 它是整條 banner 的兩個端點，留了邊就
+     變成「擺在 banner 裡的一張圖」，而不是 banner 本身的兩端。內縮由中間那半自己留
+     （見 .b3d-vs-col 與 .b3d-vs-badge）。 */
+  display: flex; align-items: flex-start; gap: 0.25rem;
+  padding: 0 0 0.5rem;
+  /* 底色要蓋到最後一行（血量數字）為止才淡出 —— 淡太早的話數字會直接落在 3D 場景上，
+     遇到淺色的石磚地就讀不出來。 */
+  background: linear-gradient(to bottom, rgba(26, 26, 24, .8), rgba(26, 26, 24, .66) 88%, transparent);
   pointer-events: none;
 }
 /* VS 要在兩邊中間，但它在 DOM 裡排最後（兩側是 v-for 出來的）—— 用 order 排，
@@ -1764,44 +1965,91 @@ onBeforeUnmount(() => {
 .b3d-vs-side.me { order: 1; }
 .b3d-vs-badge { order: 2; }
 .b3d-vs-side.foe { order: 3; }
-.b3d-vs-side { flex: 1; display: flex; align-items: center; gap: 0.375rem; min-width: 0; }
-/* 上場的那隻跟還沒上場的排一起：大的在外側，小的往中間縮。 */
-.b3d-vs-team { display: flex; align-items: center; gap: 0.25rem; flex: none; }
-.b3d-vs-side.foe .b3d-vs-team { flex-direction: row-reverse; }
+
+/* 一邊分兩半：外側是玩家名牌，內側是角色與血量。對手整半鏡像，名牌才會貼在最外緣。 */
+.b3d-vs-side { flex: 1; display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
+.b3d-vs-side.foe { flex-direction: row-reverse; }
+.b3d-vs-col {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1875rem;
+}
+
+/*
+ * 玩家名牌。PlayerBanner 原本是 3.75rem 高、約 10rem 寬的長方條，這裡只有半邊可用，
+ * 所以整個縮小。
+ *
+ * 用 transform 縮而不是改它的 --h：那個元件裡面的字級是寫死的，只改高度會讓名字與戰績
+ * 撐破框。transform 是等比縮，縮多少都不會動到它自己的版面。
+ *
+ * 外層的寬高要自己補回來：transform 不影響版面，不補的話旁邊那半會疊上來。
+ */
+.b3d-vs-plate {
+  /* 名牌的大小是寫死的，不跟著旁邊的東西縮 —— 它是這條 banner 的兩個端點，兩邊一樣
+     大、每一場都一樣大，才看得出那是同一個東西。縮放比例從它自己的原尺寸算
+     （10rem × 3.75rem），改一個數字兩邊一起變。
+     名牌是這條 banner 的主角，所以用原尺寸（1），不縮。角色與血條排在它內側，拿
+     剩下的寬度 —— 螢幕窄的時候先被擠的是它們，不是名牌。 */
+  --plate-scale: 1;
+  flex: none;
+  width: calc(10rem * var(--plate-scale));
+  height: calc(3.75rem * var(--plate-scale));
+}
+.b3d-vs-plate > * { transform: scale(var(--plate-scale)); transform-origin: left top; }
+/*
+ * 手機直向才縮。rem 是用視窗寬度算的但有上限，所以螢幕愈窄，名牌相對半邊就愈大：
+ * 1400px 寬時名牌佔半邊的 41%，500px 寬時佔到 91% —— 血條會被擠到只剩 18px。
+ *
+ * 寬螢幕維持原尺寸，窄的縮到剛好留得下血條與角色名。斷點取 700px：再寬就不會擠了。
+ */
+@media (max-width: 700px) {
+  .b3d-vs-plate { --plate-scale: 0.6; }
+}
+.b3d-vs-side.foe .b3d-vs-plate { display: flex; justify-content: flex-end; }
+.b3d-vs-side.foe .b3d-vs-plate > * { transform-origin: right top; }
+
+/* 這一排由內往外是：出戰角色 → 名字 → 兩隻備戰。
+   出戰的那隻貼著中間的 VS，備戰的靠名牌那一側 —— 正在打的擺在兩人對上的那條線上，
+   還沒上場的退到自己人那邊。所以自己這側要反向排（預設是由外往內），對手那側維持
+   正向（它整個半邊已經鏡像過一次，再反一次就轉回來了）。 */
+.b3d-vs-chars { display: flex; align-items: center; gap: 0.25rem; min-width: 0; flex-direction: row-reverse; }
+.b3d-vs-side.foe .b3d-vs-chars { flex-direction: row; }
+.b3d-vs-face {
+  width: 1.75rem; height: 1.75rem; flex: none;
+  border-radius: 50%; object-fit: cover;
+  background: #FFFFFF; border: 0.09375rem solid rgba(255, 255, 255, .6);
+}
+.b3d-vs-name {
+  font-size: 0.8125rem; font-weight: 900; color: #FFFFFF; letter-spacing: 0.02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+/* 備戰的兩隻排在名字後面，比上場的那隻小一圈 —— 大小本身就說明了誰在場上。 */
+/* 備戰的兩隻明顯比上場的那隻小 —— 大小本身就說明了誰在場上，不用另外加標記。 */
 .b3d-vs-bench {
-  width: 1.5rem; height: 1.5rem; flex: none;
+  width: 1rem; height: 1rem; flex: none;
   display: flex; align-items: center; justify-content: center;
   border-radius: 50%; overflow: hidden;
   background: rgba(0, 0, 0, .45); border: 0.0625rem solid rgba(255, 255, 255, .3);
-  font-size: 0.6875rem; font-weight: 900; color: rgba(255, 255, 255, .7);
+  font-size: 0.5rem; font-weight: 900; color: rgba(255, 255, 255, .7);
 }
 .b3d-vs-bench-img { width: 100%; height: 100%; object-fit: cover; background: #FFFFFF; }
-/* 對手整組鏡像：頭像在外側、血條從外側往中間縮。兩邊都從中間長出來的話，
-   看起來像兩條獨立的進度條，不是在互打。 */
-.b3d-vs-side.foe { flex-direction: row-reverse; }
-.b3d-vs-face {
-  width: 2.125rem; height: 2.125rem; flex: none;
-  border-radius: 50%; object-fit: cover;
-  background: #FFFFFF; border: 0.0625rem solid rgba(255, 255, 255, .55);
+
+/* 數字排在血條底下，不是旁邊 —— 擺旁邊會從角色那一排借走寬度，而那一排已經要塞
+   一個頭像、一個名字跟兩隻備戰。 */
+/* stretch 而不是 flex-end：對手那側只有數字要靠外，血條兩邊都要滿版。靠 align-items
+   對齊的話，血條會縮成內容寬度（實測只剩 2px）。 */
+/* 血條把這一欄剩下的寬度全部吃掉（stretch），只有數字靠中間那側 —— 固定寬度會在外側
+   留一塊沒人用的空白，而那塊空白沒有任何意義，給血條就是給讀數更多解析度。
+   自己這側的內側是右邊、對手那側是左邊。 */
+.b3d-vs-hp {
+  display: flex; flex-direction: column; align-items: stretch;
+  gap: 0.0625rem; min-width: 0;
 }
-.b3d-vs-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1875rem; }
-.b3d-vs-line { display: flex; align-items: baseline; gap: 0.3125rem; }
-.b3d-vs-side.foe .b3d-vs-line { flex-direction: row-reverse; }
-.b3d-vs-name {
-  font-size: 0.625rem; font-weight: 900; color: #FFFFFF; letter-spacing: 0.04em;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-/* 等寬數字，扣血時名字不會被推著跑。 */
-.b3d-vs-num {
-  margin-left: auto; font-size: 0.5625rem; font-weight: 900; color: #FFFFFF;
-  font-variant-numeric: tabular-nums; flex: none;
-}
-.b3d-vs-side.foe .b3d-vs-num { margin-left: 0; margin-right: auto; }
-.b3d-vs-max { opacity: .5; }
+.b3d-vs-num { align-self: flex-end; }
+.b3d-vs-side.foe .b3d-vs-num { align-self: flex-start; }
 /* 斜的，像格鬥遊戲的血條。裡面的填充跟著斜，所以不用另外處理。 */
-/* 血條比角色那一排矮：三隻角色是這條 banner 的主角，血量是附在旁邊的讀數。 */
+/* 直排裡 flex: 1 是往「垂直」長的，所以寬度交給 stretch，高度要自己鎖。 */
 .b3d-vs-track {
-  height: 0.375rem; border-radius: 0.125rem; overflow: hidden;
+  flex: none; width: auto;
+  height: 0.4375rem; border-radius: 0.125rem; overflow: hidden;
   background: rgba(0, 0, 0, .55);
   border: 0.0625rem solid rgba(255, 255, 255, .5);
   transform: skewX(-14deg);
@@ -1812,21 +2060,20 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 0.0625rem 0 rgba(255, 255, 255, .55), inset 0 -0.125rem 0 rgba(0, 0, 0, .22);
   transition: width .28s ease-out;
 }
-/* 對手那條靠右長，所以從外側（右邊）往中間縮。 */
+/* 對手那條靠外側長，所以從外側往中間縮。 */
 .b3d-vs-side.foe .b3d-vs-fill { margin-left: auto; }
+/* 等寬數字，扣血時位置不會左右跳。 */
+.b3d-vs-num {
+  flex: none; font-size: 0.75rem; font-weight: 900; color: #FFFFFF;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0.0625rem 0.125rem rgba(0, 0, 0, .6);
+}
+.b3d-vs-max { opacity: .5; }
 .b3d-vs-badge {
-  flex: none; align-self: center;
+  flex: none; align-self: center; margin-top: 0.75rem;
   font-size: 0.75rem; font-weight: 900; font-style: italic; letter-spacing: 0.02em;
   color: #FFE58A;
   text-shadow: 0 0.0625rem 0 #8A5A00, 0 0 0.375rem rgba(255, 200, 60, .6);
-}
-.b3d-tag {
-  font-size: 0.5625rem; font-weight: 900; letter-spacing: 0.06em;
-  color: var(--sub);
-}
-.b3d-reset {
-  position: absolute; z-index: 2;
-  left: 0.5rem; bottom: calc(1.75rem + env(safe-area-inset-bottom, 0px));
 }
 .b3d-btn {
   flex: none;
@@ -1835,19 +2082,32 @@ onBeforeUnmount(() => {
   background: rgba(0, 0, 0, .45); color: #FFFFFF;
   font-size: 0.625rem; font-weight: 800; font-family: inherit; cursor: pointer;
 }
-/* 三步寫在同一條上，現在在哪一步就亮哪一個 —— 這頁本身就是在說明流程。 */
-.b3d-hint {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
-  display: flex; justify-content: center; gap: 0.75rem;
-  padding: 0.5rem 3rem calc(0.5rem + env(safe-area-inset-bottom, 0px)) 0.625rem;
-  font-size: 0.5625rem; font-weight: 800; color: var(--sub);
+/* 俯視切換擺左下角：那一角沒有任何東西（手牌在下面中間、返回在左上），而且拇指搆得到。 */
+.b3d-view {
+  position: absolute; z-index: 3;
+  left: 0.5rem; bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; justify-content: center;
+  width: 2.125rem; height: 2.125rem; padding: 0;
+  border-radius: 50%;
 }
-/* 現在在哪一步，靠深淺分而不是換顏色 —— 淺底上那個螢光綠讀不出來。 */
-.b3d-hint .on { color: var(--ink); font-weight: 900; }
-/* 結果貼在畫面上緣中間：骰子停在桌面下半部，讀數擺在那裡才不會蓋到它們。 */
+.b3d-view svg, .b3d-foehand svg { width: 1.125rem; height: 1.125rem; }
+/* 排在俯視鍵右邊，同一條基準線上。 */
+.b3d-foehand {
+  position: absolute; z-index: 3;
+  left: 3.125rem; bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; justify-content: center;
+  width: 2.125rem; height: 2.125rem; padding: 0;
+  border-radius: 50%;
+}
+.b3d-foehand.on { background: #AEFF3E; color: #2A2A2A; border-color: #AEFF3E; }
+/* 開著的時候換成亮底深字 —— 這是個會停在某個狀態的開關，不是按一下就結束的動作。 */
+.b3d-view.on { background: #AEFF3E; color: #2A2A2A; border-color: #AEFF3E; }
+
+/* 擲骰結果貼在畫面下緣中間。上緣整條已經被對戰 banner 佔走，而且讀數本來就是「剛剛
+   發生的事」—— 擺在手邊那一側，視線不用來回跑。左下角是俯視鍵，置中不會撞到。 */
 .b3d-result {
   position: absolute; z-index: 2;
-  top: calc(2.5rem + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 0.25rem;
   padding: 0.3125rem 0.625rem;
   border-radius: 1rem;
@@ -1857,6 +2117,15 @@ onBeforeUnmount(() => {
 .b3d-chip { width: 1.125rem; height: 1.125rem; object-fit: contain; flex: none; }
 .b3d-chip.big { width: 1.5rem; height: 1.5rem; }
 .b3d-result-text { font-size: 0.625rem; font-weight: 900; color: #AEFF3E; margin-left: 0.25rem; }
+/* 關閉鍵做成打勾而不是叉：這一步是「我看完了」，不是「取消剛剛那一擲」。 */
+.b3d-result-close {
+  flex: none; margin-left: 0.25rem;
+  display: flex; align-items: center; justify-content: center;
+  width: 1.375rem; height: 1.375rem; padding: 0;
+  border: 0; border-radius: 50%;
+  background: #AEFF3E; color: #2A2A2A; cursor: pointer;
+}
+.b3d-result-close svg { width: 0.8125rem; height: 0.8125rem; }
 
 /* 傷害數字。position: fixed 是因為座標是從 getBoundingClientRect 算的視窗座標。 */
 .b3d-damage {

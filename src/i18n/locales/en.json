@@ -1356,15 +1356,13 @@
     "dual": "2P"
   },
   "battle3d": {
-    "mock": "Layout prototype · mock data",
-    "reset": "Reset",
     "slotMine": "Play a move",
     "slotFoe": "Opponent",
-    "step1": "Drag a move",
-    "step2": "Drop it on the slot",
-    "step3": "Hold the dice, shake, release",
     "success": "Move succeeds (no bonus)",
     "fail": "Move fails",
-    "shortage": "Not enough energy to pay this move's cost"
+    "shortage": "Not enough energy to pay this move's cost",
+    "guestTrainer": "Guest",
+    "topDown": "Top-down view",
+    "foeHand": "Opponent's moves"
   }
 }

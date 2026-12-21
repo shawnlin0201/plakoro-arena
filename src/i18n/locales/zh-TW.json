@@ -1355,15 +1355,13 @@
     "dual": "雙"
   },
   "battle3d": {
-    "mock": "版面原型 · 假資料",
-    "reset": "重置",
     "slotMine": "放招式",
     "slotFoe": "對手",
-    "step1": "拖招式",
-    "step2": "放上出招槽",
-    "step3": "按住骰子搖一搖，放開擲出",
     "success": "出招成功（無加成）",
     "fail": "出招失敗",
-    "shortage": "能量不夠，付不出這一招的費用"
+    "shortage": "能量不夠，付不出這一招的費用",
+    "guestTrainer": "訪客",
+    "topDown": "俯視檢視",
+    "foeHand": "查看對方招式"
   }
 }
