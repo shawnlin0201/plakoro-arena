@@ -31,12 +31,15 @@ import * as CANNON from 'cannon-es'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { useI18n } from 'vue-i18n'
 import { typeBgColor, typeChipColor } from '../../data/constants'
-import { faceTypes } from '../../game/diceParts'
+import { FACE_KEYS, faceTypes } from '../../game/diceParts'
+import ChipIcon from '../dice/ChipIcon.vue'
 import { moveVfx } from '../../game/moveVfx'
 import { asset, bundled } from '../../data/assetPath'
 import logoUrl from '../../assets/logo.png'
 import { useCharacterData } from '../../composables/useCharacterData'
 import { useDiceTurn } from '../../composables/useDiceTurn'
+import { EVOLVE_FACE } from '../../game/evolution'
+import EvolveFaceIcon from '../EvolveFaceIcon.vue'
 import BoardModeToggle from '../BoardModeToggle.vue'
 import { currentIdentity } from '../../data/currentPlayer'
 import { fallbackNameplate } from '../../game/playerNameplate'
@@ -97,22 +100,24 @@ const charaOf = id => characters.value.find(c => c.id === id)
 //
 // 誰坐在近側：連線對戰是「我」，同機對戰是「現在輪到的人」—— 同機是兩個人輪流拿同一
 // 支手機，正在操作的那個人本來就該在自己面前看到自己的牌。
-const bottomKey = computed(() => {
-  if (!turn) return null
-  return turn.online.myKey.value || turn.state.turnPlayer
-})
-const topKey = computed(() => (bottomKey.value === 'A' ? 'B' : 'A'))
+// 誰坐在近側。在 setup 當下定下來就不再變 —— 換手時整張桌子會重建（App.vue 的
+// boardSeat 當 :key），所以這一桌的座位從頭到尾是固定的。
+//
+// 寫成會跟著 turnPlayer 翻的 computed 不行：血量的 watcher 讀的是「近側的血、遠側的
+// 血」，座位一翻等於兩個數字對調，看起來就像雙方同時被打了一記。
+const bottomKey = turn ? (turn.online.myKey.value || turn.state.turnPlayer) : null
+const topKey = bottomKey === 'A' ? 'B' : 'A'
 const livePlayer = key => (turn ? turn.state.players[key] : null)
 
 const MOVES = props.live
-  ? livePlayer(bottomKey.value).moveIds.map(id => moves.value[id])
+  ? livePlayer(bottomKey).moveIds.map(id => moves.value[id])
   : MY_MOVES.map(id => moves.value[id])
 const FOE_HAND = props.live
-  ? livePlayer(topKey.value).moveIds.map(id => moves.value[id])
+  ? livePlayer(topKey).moveIds.map(id => moves.value[id])
   : FOE_MOVES.map(id => moves.value[id])
 
-const mine = props.live ? livePlayer(bottomKey.value).character : charaOf(MY_CHARA)
-const foe = props.live ? livePlayer(topKey.value).character : charaOf(FOE_CHARA)
+const mine = props.live ? livePlayer(bottomKey).character : charaOf(MY_CHARA)
+const foe = props.live ? livePlayer(topKey).character : charaOf(FOE_CHARA)
 
 // 血量是擺的（預覽）或真的（live）：滿血對滿血看不出血條在做什麼。
 // art 另外存日文名：去背圖的檔名是日文的，但 name 會跟著介面語言變。
@@ -123,13 +128,13 @@ const foe = props.live ? livePlayer(topKey.value).character : charaOf(FOE_CHARA)
 // 來用不行，它沒有 hpMax、art 這些這張桌子要的欄位。
 const ME = reactive({
   name: mine.name, art: mine.imagePath, type: mine.type,
-  hp: props.live ? livePlayer(bottomKey.value).hp : 80,
-  hpMax: props.live ? livePlayer(bottomKey.value).maxHp : mine.hp
+  hp: props.live ? livePlayer(bottomKey).hp : 80,
+  hpMax: props.live ? livePlayer(bottomKey).maxHp : mine.hp
 })
 const FOE = reactive({
   name: foe.name, art: foe.imagePath, type: foe.type,
-  hp: props.live ? livePlayer(topKey.value).hp : 120,
-  hpMax: props.live ? livePlayer(topKey.value).maxHp : foe.hp
+  hp: props.live ? livePlayer(topKey).hp : 120,
+  hpMax: props.live ? livePlayer(topKey).maxHp : foe.hp
 })
 
 // 備戰的角色。一方最多三隻，上場的那隻是 ME / FOE，其餘留在這裡等換人。
@@ -150,8 +155,8 @@ const liveBench = (key, revealed) => {
     name: st.char.name, art: st.char.imagePath, revealed
   })))
 }
-const MY_BENCH = props.live ? liveBench(bottomKey.value, true) : benchOf(['STC01-001', 'STC04-001'], true)
-const FOE_BENCH = props.live ? liveBench(topKey.value, false) : benchOf(['STC05-001', 'STC07-001'], false)
+const MY_BENCH = props.live ? liveBench(bottomKey, true) : benchOf(['STC01-001', 'STC04-001'], true)
+const FOE_BENCH = props.live ? liveBench(topKey, false) : benchOf(['STC05-001', 'STC07-001'], false)
 
 // ── 場地 ──────────────────────────────────────────────────────────────────
 //
@@ -454,6 +459,8 @@ let dice = []        // { mesh, body, faceByAxis, die }
 let dieDefs = []
 let holding = false  // 按著 = 握在手上
 let settleAt = 0     // 擲出後開始檢查「停了沒」的時間
+// 重擲時被釘住的那幾顆，等這一擲停了要放回去。
+let unpinAfterSettle = []
 const gather = new THREE.Vector3(2.55, HOLD_HEIGHT, 1.5)
 
 let renderer, scene, camera, raf = null, ro = null
@@ -807,7 +814,7 @@ const MY_PLATE = computed(() => fallbackNameplate({
 // live 時對手是房間裡的另一個人；同機對戰兩邊都是這支手機前的人，所以用訓練家 A/B
 // 這組既有的稱呼，跟 2D 版面一致。
 const FOE_PLATE = computed(() => props.live
-  ? fallbackNameplate({ name: t(`player.trainer${topKey.value}`), code: null })
+  ? fallbackNameplate({ name: t(`player.trainer${topKey}`), code: null })
   : fallbackNameplate({ name: 'RIVAL', code: 'P000042' }))
 
 const vsSides = computed(() => [
@@ -819,15 +826,27 @@ const vsSides = computed(() => [
 // 不是直接綁引擎的玩家物件 —— 它沒有 hpMax、art 這些這張桌子要的欄位（見 ME / FOE）。
 if (props.live) {
   watch(
-    () => [livePlayer(bottomKey.value)?.hp, livePlayer(topKey.value)?.hp, livePlayer(bottomKey.value)?.maxHp, livePlayer(topKey.value)?.maxHp],
-    ([myHp, foeHp, myMax, foeMax]) => {
+    () => [livePlayer(bottomKey)?.hp, livePlayer(topKey)?.hp, livePlayer(bottomKey)?.maxHp, livePlayer(topKey)?.maxHp],
+    ([myHp, foeHp, myMax, foeMax], prev) => {
+      // 扣了多少就跳多少。這是畫面上唯一的傷害數字來源 —— 出招前自己先算一個來演的話，
+      // 角色骰倒立讓招式失敗、對手掛著減傷、打到弱點，每一條都會讓數字跟真的對不上。
+      const [pMy, pFoe] = prev || []
+      if (typeof pFoe === 'number' && typeof foeHp === 'number' && foeHp < pFoe) {
+        showDamage(toScreen(new THREE.Vector3(FOE_CHARA_POS.x, FX_HEIGHT, FOE_CHARA_POS.z)), pFoe - foeHp)
+      }
+      if (typeof pMy === 'number' && typeof myHp === 'number' && myHp < pMy) {
+        showDamage(toScreen(new THREE.Vector3(MY_CHARA_POS.x, FX_HEIGHT, MY_CHARA_POS.z)), pMy - myHp)
+      }
       ME.hp = myHp ?? ME.hp
       FOE.hp = foeHp ?? FOE.hp
       ME.hpMax = myMax ?? ME.hpMax
       FOE.hpMax = foeMax ?? FOE.hpMax
       hpBars.get(ME)?.()
       hpBars.get(FOE)?.()
-    }
+    },
+    // 同步觸發。預設的 post 時機排在這一幀的最後，而扣血跟交棒是同一拍發生的 ——
+    // 換手會把整張桌子重建，watcher 還沒輪到就被收掉，傷害數字永遠跳不出來。
+    { flush: 'sync' }
   )
 }
 
@@ -1114,6 +1133,7 @@ function init() {
   // 骰子：3 顆能量骰 + 1 顆角色骰。面是非同步建的（要載入屬性圖示），這一頁其餘部分
   // 不必等它。
   buildDice()
+  buildFoeProps()
 
   // 手上的四張招式。
   slabs = MOVES.map((mv, i) => {
@@ -1130,6 +1150,11 @@ function init() {
     const home = mesh.position.clone()
     return { mv, mesh, home, target: home.clone(), placed: false }
   })
+
+  paintMoveStates()
+  // 手牌都排好了才同步：從 2D 切過來時這一回合可能已經選好招，那張卡要直接在槽上。
+  // 擺在 buildDice 旁邊不行 —— slabs 是再下面才建的，那時這裡還是空的。
+  syncPlacedFromEngine()
 
   ro = new ResizeObserver(resize)
   ro.observe(canvas.parentElement)
@@ -1186,18 +1211,38 @@ function singleTypeDie(type, anyFace) {
 const fireDie = () => singleTypeDie('ほのお', 'かくとう')
 const waterDie = () => singleTypeDie('みず', 'ちょう')
 
+// 把桌上現有的骰子收掉。重建之前要先清，不然換招式時會越疊越多。
+function clearDice() {
+  dice.forEach(({ mesh, body }) => {
+    scene?.remove(mesh)
+    mesh.geometry.dispose()
+    mesh.material.forEach(m => { m.map?.dispose(); m.dispose() })
+    if (body) world?.removeBody(body)
+  })
+  dice = []
+}
+
+/**
+ * 這一擲桌上該有哪幾顆骰子。
+ *
+ * 隨出的招式而變，所以不是建一次就算了：
+ *   進化招 —— 角色骰 + 進化骰，沒有能量骰。進化不用付費用，擲了也沒有人會去讀那幾顆，
+ *             只是在桌上多放三顆沒有意義的骰子，還讓人以為這一招要付錢。
+ *   一般招 —— 這一擲真的要丟的那幾顆能量骰（扣掉玩家指定不擲的）+ 角色骰。
+ *
+ * 實體骰模式整桌都不放：骰子在真的桌上，這裡再放一組擲得動的，等於請玩家擲兩次
+ * 然後自己決定要信哪一次。
+ */
 async function buildDice() {
-  const { buildEnergyDieFaces, buildCharaDieFaces } = await import('../../game/diceTextures')
-  // 實體骰模式桌上不放可擲的骰子：骰子在真的桌上，這裡再放一組擲得動的，等於請玩家
-  // 擲兩次然後自己決定要信哪一次。那個模式下流程是「放招式 → 直接回報結果」。
+  const { buildEnergyDieFaces, buildCharaDieFaces, buildEvolveDieFaces } = await import('../../game/diceTextures')
+  clearDice()
   if (props.live && !turn.appRollsDice.value) return
 
-  // live 桌上放的是玩家配好的「全部」能量骰，不是這一擲要丟的那幾顆 —— 效果把骰子
-  // 拿走時，哪一顆不擲是玩家自己挑的（點一下擱到旁邊），所以三顆都得在桌上看得到。
-  dieDefs = props.live
-    ? (turn.p.value.energyDice || [])
-    : [fireDie(), fireDie(), fireDie()]
-  if (!dieDefs.length) dieDefs = [fireDie(), fireDie(), fireDie()]
+  const evolving = props.live && turn.withEvolveDie.value
+  dieDefs = evolving
+    ? []
+    : (props.live ? turn.diceForThrow(turn.availableDice.value) : [fireDie(), fireDie(), fireDie()])
+
   const [energy, chara] = await Promise.all([
     Promise.all(dieDefs.map(buildEnergyDieFaces)),
     buildCharaDieFaces()
@@ -1205,13 +1250,31 @@ async function buildDice() {
   // 元件在這之前被收掉就什麼都不做：面是非同步來的，回來時場景可能已經 dispose 了。
   if (!scene || !world) return
 
-  energy.forEach((faces, i) => addDie(faces, ENERGY_SIZE, DICE_ORIGIN.x + (i - 1.5) * 0.72, DICE_ORIGIN.z, dieDefs[i], i))
-  addDie(chara, CHARA_SIZE, DICE_ORIGIN.x + 1.5 * 0.72, DICE_ORIGIN.z, null)
+  // 排在同一列上，數量不固定所以位置是算出來的 —— 寫死 -1.5 起算的話，少擲一顆時
+  // 整列會偏到桌子一邊去。
+  const row = [
+    ...dieDefs.map((die, i) => ({ faces: energy[i], size: ENERGY_SIZE, die, kind: 'energy' })),
+    { faces: chara, size: CHARA_SIZE, die: null, kind: 'chara' }
+  ]
+  if (evolving) row.push({ faces: await buildEvolveDieFaces(), size: CHARA_SIZE, die: null, kind: 'evolve' })
+  if (!scene || !world) return
+  row.forEach((d, i) => addDie(
+    d.faces, d.size,
+    DICE_ORIGIN.x + (i - (row.length - 1) / 2) * 0.72, DICE_ORIGIN.z,
+    d.die, d.kind
+  ))
 
-  // 對手的骰子：擺著而已，沒有物理 —— 看不見的牆只圍住自己這半，對手那幾顆若也是
-  // 剛體，會被牆推回來。
+}
+
+// 對手的骰子：擺著而已，沒有物理 —— 看不見的牆只圍住自己這半，對手那幾顆若也是
+// 剛體，會被牆推回來。
+//
+// 只建一次，跟 buildDice 分開：它們不在 dice 裡，clearDice 收不掉，留在那邊的話
+// 每換一次招式就會在對面多疊一組。
+async function buildFoeProps() {
+  const { buildEnergyDieFaces, buildCharaDieFaces } = await import('../../game/diceTextures')
   const foeDefs = props.live
-    ? ((livePlayer(topKey.value)?.energyDice || []).slice(0, 3))
+    ? ((livePlayer(topKey)?.energyDice || []).slice(0, 3))
     : [waterDie(), waterDie(), waterDie()]
   const [foeEnergy, foeChara] = await Promise.all([
     Promise.all(foeDefs.map(buildEnergyDieFaces)),
@@ -1223,7 +1286,7 @@ async function buildDice() {
 }
 
 // 一顆骰子 = 看得見的方塊 + 物理身體，兩者在 animate() 裡每幀對齊。
-function addDie(faces, size, x, z, die, idx = -1) {
+function addDie(faces, size, x, z, die, kind = 'energy') {
   const mesh = new THREE.Mesh(new RoundedBoxGeometry(size, size, size, 3, size * 0.12), dieMaterials(faces))
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -1238,7 +1301,7 @@ function addDie(faces, size, x, z, die, idx = -1) {
   body.quaternion.setFromEuler(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2)
   world.addBody(body)
 
-  dice.push({ mesh, body, faceByAxis: faces.faceByAxis, die, idx, home: new CANNON.Vec3(x, DICE_FLOOR + size / 2, z) })
+  dice.push({ mesh, body, faceByAxis: faces.faceByAxis, die, kind })
 }
 
 // 擺著看的骰子：有方塊沒有剛體。轉角固定在 90° 的倍數上，所以一定有一面朝上，
@@ -1271,12 +1334,14 @@ function allSettled() {
 function readResult() {
   const energy = []
   let chara = ''
-  liveDice().forEach(({ body, faceByAxis, die }) => {
+  let evolve = null
+  dice.forEach(({ body, faceByAxis, die, kind }) => {
     const key = faceByAxis[topFaceOf(body)]
-    if (die) energy.push(...faceTypes(die, key))
+    if (kind === 'energy') energy.push(...faceTypes(die, key))
+    else if (kind === 'evolve') evolve = key
     else chara = key
   })
-  return { energy, chara }
+  return { energy, chara, evolve }
 }
 
 // 場景會慢慢地左右擺，像展示架上的東西轉給你看。
@@ -1378,7 +1443,7 @@ function animate(now = performance.now()) {
     // 握著的時候骰子跟著手走：直接把身體搬到手的位置附近，再給一點亂數抖動 ——
     // 看起來就是握在手心裡搖，而不是四顆方塊黏在一個點上。
     if (holding) {
-      const held = liveDice()
+      const held = diceToThrow()
       held.forEach(({ body }, i) => {
         const a = (i / held.length) * Math.PI * 2 + now * 0.004
         body.wakeUp()
@@ -1392,22 +1457,9 @@ function animate(now = performance.now()) {
       })
     }
     world.step(1 / 60, dt, 3)
-    dice.forEach(d => {
-      const { mesh, body } = d
+    dice.forEach(({ mesh, body }) => {
       mesh.position.copy(body.position)
       mesh.quaternion.copy(body.quaternion)
-      // 擱著不擲的那幾顆：壓回原位並淡掉。淡的是材質不是整顆藏起來 ——
-      // 要讓人看得到自己擱的是哪一顆，才改得回來。
-      const out = isDropped(d)
-      if (out) {
-        body.position.copy(d.home)
-        body.velocity.setZero()
-        body.angularVelocity.setZero()
-        mesh.position.copy(d.home)
-      }
-      if (mesh.material[0] && mesh.material[0].opacity !== (out ? 0.3 : 1)) {
-        mesh.material.forEach(m => { m.transparent = out; m.opacity = out ? 0.3 : 1 })
-      }
     })
     // 擲出之後等它停。settleAt 是「從這個時間點之後才開始問停了沒」—— 剛離手的那
     // 幾幀速度還沒上來，太早問會立刻判定成停住。
@@ -1418,6 +1470,9 @@ function animate(now = performance.now()) {
       picked.value = null
       // 新的一擲，上一次關掉的狀態不該跟著延續。
       resultClosed.value = false
+      // 釘住的那幾顆放回去，不然下一擲它們也飛不動。
+      unpinAfterSettle.forEach(({ body }) => { body.mass = 1; body.updateMassProperties() })
+      unpinAfterSettle = []
       // live：這一擲是真的 —— 把停下來的那幾面寫回引擎，結算才有東西可讀。
       // 付不付得起用引擎那份 canPayCost，不是這裡的 paysCost：兩份算法一旦分岔，
       // 同一擲會在 3D 判成功、在 2D 判失敗。
@@ -1599,6 +1654,12 @@ function screenRoll(from, to) {
 
 const FX_HEIGHT = 0.45   // 特效浮在卡面上方多少，不然會被卡片蓋住
 
+/**
+ * 演出這一招。
+ *
+ * damage 給 null 表示「數字不由這裡跳」—— live 模式下由血量 watcher 看引擎真的扣了
+ * 多少才跳，演出跟數字分開。
+ */
 async function playMoveVfx(mv, damage) {
   const spec = moveVfx(mv)
   const self = new THREE.Vector3(MY_CHARA_POS.x, FX_HEIGHT, MY_CHARA_POS.z)
@@ -1665,15 +1726,20 @@ function damageOf(result) {
 // 是什麼」，只給攤平的總表答不出來。
 async function writeRollToEngine(r) {
   const { canPayCost } = await import('../../game/energyPayment')
-  const perDie = liveDice().filter(d => d.die).map(d => faceTypes(d.die, d.faceByAxis[topFaceOf(d.body)]))
-  const transforms = liveDice().map(d => ({
+  const perDie = dice.filter(d => d.kind === 'energy').map(d => faceTypes(d.die, d.faceByAxis[topFaceOf(d.body)]))
+  const transforms = dice.map(d => ({
     p: [d.body.position.x, d.body.position.y, d.body.position.z],
     q: [d.body.quaternion.x, d.body.quaternion.y, d.body.quaternion.z, d.body.quaternion.w]
   }))
+  // 進化招不用能量，所以它永遠付得起 —— canPayCost 對空費用本來就回 true，但寫明
+  // 比較不會有人以為少擲了什麼。進化骰那一面要一起帶，SPECIAL_EVOLVE 讀的就是它。
+  const wasReroll = turn.state.phase === 'rerollThrow'
   turn.battle.setDiceRollResult(
     r.chara, r.energy, canPayCost(r.energy, turn.mv.value.cost),
-    transforms, perDie
+    transforms, perDie, r.evolve
   )
+  // 重擲擲完了就把請求收掉 —— 不收的話回合停在 rerollThrow，誰都不能再動。
+  if (wasReroll) turn.battle.clearDiceRerollRequest()
 }
 
 // 什麼時候問「這一擲算什麼」。
@@ -1685,17 +1751,172 @@ async function writeRollToEngine(r) {
 // 三顆通常組得不一樣，「少一顆」是個真的選擇，替他挑等於替他決定這一擲打不打得成。
 //
 // 只有 live 有這回事：預覽沒有效果，也就沒有被拿走的骰子。
+// 桌上該有哪幾顆骰子的簽章。招式換了（一般招 ↔ 進化招）、要擲幾顆變了、玩家挑了
+// 不同的骰子，桌面都要跟著換 —— 盯著這個字串比各自 watch 三件事少漏一件。
+const diceSignature = computed(() => {
+  if (!props.live) return 'preview'
+  if (!turn.appRollsDice.value) return 'physical'
+  if (!turn.mv.value) return 'none'
+  if (turn.withEvolveDie.value) return 'evolve'
+  return `e:${turn.energyCount.value}:${[...turn.dropped.value].sort().join(',')}`
+})
+
+// 桌上該有哪幾顆變了就重建。第一次在 init 裡建（那時 scene 才存在），
+// 所以這裡不用 immediate。
+watch(diceSignature, () => { buildDice() })
+
+/**
+ * live：出招槽上擺的是哪一張，由引擎說了算。
+ *
+ * 不只是拖曳的結果 —— 從 2D 版面切過來時，這一回合可能已經選好招了（引擎在 diceRoll
+ * 了），桌上卻沒有任何一張卡在槽上。看起來像還沒出招，骰子也擲不了（擲骰的前提是
+ * 槽上有卡）。
+ *
+ * 反過來也要：引擎回到 moveSelect（換下一回合、或對手的回合）時，卡要回手上。
+ */
+/** 現在可以選招嗎。預覽模式沒有回合，一律可以。 */
+function canPickMove() {
+  return !props.live || turn.canPickMove.value
+}
+
+/** 這張招式這一回合能不能用。預覽模式沒有規則，一律可用。 */
+function blockedMove(mv) {
+  if (!props.live || !mv) return null
+  return turn.moveBlockOf(mv.id)
+}
+
+// 不能用的卡畫暗一點。做在貼圖的顏色上而不是透明度：桌上那張卡是立體的，
+// 整張透明會看到桌面透出來，像是卡片破了一個洞。
+function paintMoveStates() {
+  if (!props.live) return
+  slabs.forEach(sl => {
+    const face = sl.mesh.material[2]
+    if (!face) return
+    const want = blockedMove(sl.mv) ? 0x6a6a6a : 0xffffff
+    if (face.color.getHex() !== want) face.color.setHex(want)
+  })
+}
+
+function syncPlacedFromEngine() {
+  if (!props.live || !slabs.length) return
+  const want = turn.state.selectedMove
+  slabs.forEach(sl => {
+    const on = !!want && String(sl.mv.id) === String(want)
+    if (on === sl.placed) return
+    sl.placed = on
+    sl.target = on ? new THREE.Vector3(MY_SLOT.x, SLAB.h / 2, MY_SLOT.z) : sl.home.clone()
+  })
+  playedMove.value = want ? slabs.find(sl => String(sl.mv.id) === String(want))?.mv || null : null
+}
+if (props.live) watch(() => turn.state.selectedMove, syncPlacedFromEngine)
+
+/*
+ * 引擎回到「等這一擲的判定」→ 桌上的選擇要重設。
+ *
+ * 連打（エレキラッシュ、サンダーチェイン）是唯一會在同一個回合內走回來的流程：
+ * 結算完不換招、不換人，phase 走 diceRoll → resolve → diceRoll。selectedMove 沒變、
+ * 實體骰模式下 charaDieFace 從頭到尾是 null，所以那兩個都不是能用的訊號 —— 只有
+ * phase 真的動了。
+ *
+ * 不重設的話 picked 還留著上一擲的選擇，判定面板就再也打不開，整個回合卡在那裡。
+ */
+if (props.live) {
+  watch(() => turn.state.phase, phase => {
+    if (phase !== 'diceRoll') return
+    picked.value = null
+    resultClosed.value = false
+    // 桌上那一排骰子圖只在引擎真的沒有結果時才清 —— 重擲擲完也會回到 diceRoll，
+    // 那一次的結果是要留著的。
+    if (!turn.state.charaDieFace) rolled.value = null
+  })
+}
+// 能不能用會隨回合變（上一招用過的那張、效果封鎖到期），所以不是畫一次就算了。
+if (props.live) watch(() => [turn.state.turnCount, turn.state.phase, turn.p.value?.mods?.length], paintMoveStates)
+
+// 這一回合開頭要玩家自己做的事（重擲、換晶片、招式由對手選）。跟 2D 版面同一組資料。
+const notices = computed(() => {
+  if (!props.live) return []
+  return (turn.p.value.mods || []).filter(m => m.notice).map(m => ({
+    key: m.notice,
+    text: t(`moveSelect.notice.${m.notice}`, { n: m.n, from: m.from })
+  }))
+})
+
+// 進化卡這一擲的結果：看進化骰停在哪一面，跟能量無關（進化卡不用能量）。
+const withEvolveDie = computed(() => (props.live ? turn.withEvolveDie.value : false))
+const evolveLabel = computed(() => (props.live ? turn.evolveLabel.value : ''))
+const evolveHit = computed(() => props.live && turn.evolveFace.value === EVOLVE_FACE.hit)
+const evolveFaceNow = computed(() => (props.live ? turn.evolveFace.value : null))
+
+// 收回這一招。桌上的骰子也要歸零 —— 不清的話退回去再出一次，面板會拿上一擲的
+// 結果來判這一招。
+function goBackToMoveSelect() {
+  if (!props.live || turn.state.repeatActive) return
+  rolled.value = null
+  picked.value = null
+  resultClosed.value = false
+  turn.goBack()
+}
+const canReportEvolve = computed(() => props.live && turn.canReportEvolve.value)
+const EVOLVE_FACES = [EVOLVE_FACE.hit, EVOLVE_FACE.miss]
+
+// 這一招算出來打幾點。live 用引擎那份（含弱點、減傷、跨回合的 mod），
+// 預覽用卡面上的基礎值。
+const liveDamage = computed(() => {
+  if (!playedMove.value) return 0
+  if (!props.live) return playedMove.value.baseDamage
+  return turn.dmgInfo.value?.display ?? playedMove.value.baseDamage
+})
+
 const droppedIdx = computed(() => (props.live ? turn.dropped.value : []))
 const mustDrop = computed(() => (props.live ? turn.mustDrop.value : 0))
 const choosingDice = computed(() => (props.live ? turn.choosingDice.value : false))
-const isDropped = d => d.idx >= 0 && droppedIdx.value.includes(d.idx)
-/** 這一擲真的會飛出去的那幾顆（含角色骰，它的 idx 是 -1）。 */
-const liveDice = () => dice.filter(d => !isDropped(d))
+
+// ── 重擲（ほりかえす／ジュエルフラッシュ）────────────────────────────────
+//
+// 擲完之後對手可以指定我其中幾顆重擲。流程中途換人做決定：下指令的人挑哪幾顆，
+// 骰子的主人重擲 —— 這是全遊戲唯一一個回合中途換 actor 的地方，所以 phase 自己就
+// 分成 rerollPick / rerollThrow 兩段，這裡照著讀就好，不用自己推。
+const rerollReq = computed(() => (props.live ? turn.state.diceRerollRequest : null))
+const rerollPicking = computed(() => props.live && turn.state.phase === 'rerollPick')
+const rerollThrowing = computed(() => props.live && turn.state.phase === 'rerollThrow')
+// 指定重擲的人挑到哪幾顆了。
+const rerollPick = ref([])
+watch(rerollPicking, on => { if (on) rerollPick.value = [] })
+function toggleRerollPick(i) {
+  const at = rerollPick.value.indexOf(i)
+  if (at >= 0) rerollPick.value.splice(at, 1)
+  else if (rerollPick.value.length < (rerollReq.value?.n || 0)) rerollPick.value.push(i)
+}
+const rerollPickDone = computed(() => rerollPick.value.length === (rerollReq.value?.n || 0))
+function confirmRerollPick() {
+  if (!rerollPickDone.value) return
+  turn.battle.submitDiceReroll(rerollPick.value)
+}
+/** 這一擲只丟被指定的那幾顆（重擲）；平常是全部。 */
+function diceToThrow() {
+  if (!rerollThrowing.value) return dice
+  const want = rerollReq.value?.indices || []
+  let n = -1
+  return dice.filter(d => (d.kind === 'energy' ? want.includes(++n) : false))
+}
 
 const sheetOpen = computed(() => {
   if (picked.value) return false
-  if (props.live && !turn.appRollsDice.value) return !!playedMove.value
-  return !!rolled.value
+  // 重擲還沒處理完就不問結果 —— 桌上的骰子還會再動一次。
+  if (rerollReq.value) return false
+  // 槽上沒有招式就沒有東西可結算。這一條以前由「骰子停了」隱含保證（擲骰的前提是
+  // 槽上有卡），改成問引擎之後就不成立了：進化重建桌面的那一瞬間引擎還留著上一擲的
+  // 結果，而新桌子的卡還沒擺上去。
+  if (!playedMove.value) return false
+  if (!props.live) return !!rolled.value
+  // 引擎說這一步不是我的、或根本不在擲骰那一段，就不該問我結果。
+  if (!turn.canResolveRoll.value) return false
+  // 實體骰：招式一放上槽就問，桌上沒有骰子可等。
+  if (!turn.appRollsDice.value) return !!playedMove.value
+  // 虛擬骰：問引擎有沒有這一擲的結果，而不是問桌上的骰子停了沒 ——
+  // 從 2D 擲完再切過來時，桌面沒擲過但結果早就定下來了。
+  return !!turn.state.charaDieFace
 })
 
 // 能不能選「出招失敗」。live 問引擎（實體骰永遠可以，虛擬骰看付不付得起）；
@@ -1716,14 +1937,16 @@ async function pickResult(kind, ce = null) {
   resolving.value = true
   try {
     if (props.live) {
-      // 傷害、效果、扣血全部由引擎算 —— 這裡只負責演。damageOf 那份是預覽用的
-      // 簡化算法（沒有弱點、沒有減傷、沒有跨回合的 mod），不能拿來打真的。
-      const damage = turn.dmgInfo.value?.success ?? 0
-      if (kind !== 'fail') await playMoveVfx(playedMove.value, damage)
+      // 傷害、效果、扣血全部由引擎算 —— 這裡只負責演。
+      //
+      // 飄起來的那個數字也交給引擎：由血量的 watcher 看真的扣了多少才跳（見下面的
+      // syncLiveHp）。自己先算一個數字來演不行 —— 角色骰倒立讓這一招失敗、對手掛著
+      // 減傷、打到弱點，每一條都會讓演出來的數字跟真的扣掉的對不上，而玩家只看得到
+      // 演出來的那個。
+      if (kind !== 'fail') await playMoveVfx(playedMove.value, null)
       if (kind === 'success') turn.pickSuccessOnly()
       else if (kind === 'chara') turn.pickChara(ce)
       else turn.pickFail()
-      // 扣血由 ME / FOE 的 watcher 跟著引擎走（見上面的 syncLiveHp），這裡不自己扣。
     } else {
       const damage = damageOf(result)
       if (kind !== 'fail') await playMoveVfx(playedMove.value, damage)
@@ -1750,22 +1973,10 @@ function onPointerDown(e) {
   if (onDice.length > 0) {
     // 招式還沒放上去就不給擲 —— 現在的流程也是先選招再丟骰。
     if (!slabs.some(s => s.placed)) return
-    // 還在挑哪幾顆不擲：點骰子是把它擱到旁邊，不是抓起來搖。沒挑完不給擲 ——
-    // 擲了等於由程式替他決定少掉的是哪一顆。
-    //
-    // 條件是 choosingDice（還沒挑夠）而不是 mustDrop > 0（這一擲要擱幾顆）：後者挑完
-    // 之後仍然是正的，拿它當條件就再也抓不起骰子了。
-    if (choosingDice.value) {
-      const d = dice.find(x => x.mesh === onDice[0].object)
-      if (d && d.idx >= 0) turn.toggleDropped(d.idx)
-      return
-    }
-    // 挑夠了但想換一顆：點已經擱著的那顆把它拿回來，不是抓起來搖。
-    const tapped = dice.find(x => x.mesh === onDice[0].object)
-    if (mustDrop.value > 0 && tapped && isDropped(tapped)) {
-      turn.toggleDropped(tapped.idx)
-      return
-    }
+    // 還沒挑完哪幾顆不擲就不給擲 —— 擲了等於由程式替他決定少掉的是哪一顆。
+    if (choosingDice.value) return
+    // 對手還在指定要重擲哪幾顆，這時候不能動骰子。
+    if (rerollPicking.value) return
     holding = true
     settleAt = 0
     rolled.value = null
@@ -1785,6 +1996,13 @@ function onPointerDown(e) {
   if (hits.length === 0) return
   const slab = slabs.find(s => s.mesh === hits[0].object)
   if (!slab) return
+  // 現在不是選招的時候（結算中、對手的回合、そそのかす 把選擇權交給了對手），
+  // 或這一回合不能用的卡（上回合用過、被效果封住、剛用過進化）—— 都只能看不能拖。
+  // 點一下照樣拿到鏡頭前看，看得到為什麼不能用，比直接拿不起來有用。
+  if (!canPickMove() || blockedMove(slab.mv)) {
+    presented = [slab]
+    return
+  }
   dragging = slab
   canvasRef.value.setPointerCapture(e.pointerId)
   raycaster.ray.intersectPlane(dragPlane, hit)
@@ -1902,7 +2120,19 @@ function throwDice() {
   // 沒甩就只是輕輕放掉：小小一個拋物線，不是硬給一記上拋。
   const lift = 2 + Math.random() * 1.5 + speed * 0.5
 
-  liveDice().forEach(({ body }, i) => {
+  // 重擲時，沒被指定的那幾顆要釘死。不釘的話飛過去的骰子會把它們撞開 ——
+  // 撞到翻面就等於偷偷改掉了一個已經定下來的結果（readResult 讀的是桌上所有骰子）。
+  const flying = diceToThrow()
+  const pinned = dice.filter(d => !flying.includes(d))
+  pinned.forEach(({ body }) => {
+    body.mass = 0
+    body.updateMassProperties()
+    body.velocity.setZero()
+    body.angularVelocity.setZero()
+  })
+  unpinAfterSettle = pinned
+
+  flying.forEach(({ body }, i) => {
     body.wakeUp()
     // 出手前先把朝向打亂。只給角速度是不夠的 —— 握著的時候每顆的姿勢都差不多，
     // 飛行距離又短，翻不了幾圈，結果會一直落在同幾個面上（useDiceRoll3D 也踩過這個）。
@@ -2010,9 +2240,64 @@ onBeforeUnmount(() => {
       </svg>
     </button>
 
-    <!-- 效果把能量骰拿走了，要玩家自己挑哪幾顆不擲。借 2D 版面同一句文案
-         （dice.dropPickTitle），兩邊問的是同一件事。 -->
-    <div v-if="choosingDice" class="b3d-droppick">{{ t('dice.dropPickTitle', { n: mustDrop }) }}</div>
+    <!-- 這一回合開頭要先做的事：對手指定我出哪一招、我有幾顆骰子要重擲。
+         跟 2D 版面讀的是同一組 notice，文案也同一份 —— app 擋得住的只有「指定招式」，
+         其餘兩件靠桌上的人照著做，所以更要講出來。 -->
+    <div v-if="notices.length" class="b3d-notices">
+      <span v-for="n in notices" :key="n.key" class="b3d-notice">{{ n.text }}</span>
+    </div>
+
+    <!-- 重擲：對手指定我哪幾顆要再丟一次。 -->
+    <div v-if="rerollPicking" class="b3d-modal">
+      <div class="b3d-sheet b3d-droppick">
+        <div class="b3d-droppick-title">{{ t('dice.rerollPickTitle', { from: rerollReq.from, n: rerollReq.n }) }}</div>
+        <div class="b3d-droppick-row">
+          <button
+            v-for="(types, i) in (turn.state.energyDieTypes || [])"
+            :key="i"
+            class="b3d-droppick-die"
+            :class="{ off: rerollPick.includes(i) }"
+            @click="toggleRerollPick(i)"
+          >
+            <span class="b3d-droppick-name">{{ t('diceBuilder.die', { n: i + 1 }) }}</span>
+            <span class="b3d-droppick-faces">
+              <ChipIcon :types="types" :size="1.25" />
+            </span>
+          </button>
+        </div>
+        <button class="b3d-choice" :disabled="!rerollPickDone" @click="confirmRerollPick">
+          <span class="b3d-choice-text">{{ t('common.confirm') }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 效果把能量骰拿走了，要玩家挑哪幾顆不擲。做成面板而不是點桌上的骰子：
+         要比較的是三顆骰子的「面」長什麼樣，桌上那幾顆只看得到朝上的那一面。
+         文案借 2D 版面同一句（dice.dropPickTitle），兩邊問的是同一件事。 -->
+    <div v-if="choosingDice" class="b3d-modal">
+      <div class="b3d-sheet b3d-droppick">
+        <div class="b3d-droppick-title">{{ t('dice.dropPickTitle', { n: mustDrop }) }}</div>
+        <div class="b3d-droppick-row">
+          <button
+            v-for="(die, i) in (turn.p.value.energyDice || [])"
+            :key="i"
+            class="b3d-droppick-die"
+            :class="{ off: droppedIdx.includes(i) }"
+            @click="turn.toggleDropped(i)"
+          >
+            <span class="b3d-droppick-name">
+              {{ t('diceBuilder.die', { n: i + 1 }) }}
+              <span v-if="droppedIdx.includes(i)">{{ t('dice.dropMark') }}</span>
+            </span>
+            <span class="b3d-droppick-faces">
+              <span v-for="key in FACE_KEYS" :key="key" class="b3d-droppick-face">
+                <ChipIcon :types="faceTypes(die, key)" :size="1.1" />
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- 切回 2D 版面。排在那兩顆旁邊同一條基準線上 —— 三顆都是「我想換個方式看」。
          預覽模式沒有對戰可切，所以不出場。 -->
@@ -2054,6 +2339,21 @@ onBeforeUnmount(() => {
          按不下去 —— 看得到自己差在哪一面，比直接藏起來有用。 -->
     <div v-if="sheetOpen" class="b3d-modal">
       <div class="b3d-sheet">
+        <!-- 實體骰：進化骰在真的桌上，app 看不到，要玩家自己回報停在哪一面。
+             沒回報就不給結算 —— 效果佇列讀的就是那一面（SPECIAL_EVOLVE）。 -->
+        <div v-if="canReportEvolve" class="b3d-evolve-ask">
+          <span class="b3d-evolve-ask-label">{{ t('dice.evolveAsk') }}</span>
+          <button
+            v-for="face in EVOLVE_FACES"
+            :key="face"
+            class="b3d-evolve-face"
+            :class="{ on: evolveFaceNow === face }"
+            @click="turn.reportEvolve(face)"
+          >
+            <EvolveFaceIcon :face="face" />
+            <span>{{ t(face === EVOLVE_FACE.hit ? 'dice.evolveHit' : 'dice.evolveMiss') }}</span>
+          </button>
+        </div>
         <div class="b3d-sheet-head" :style="{ background: withAlpha(typeBgColor(playedMove.type), 0.72) }">
           <span>{{ playedMove.name }}</span>
           <!-- 實體骰沒有 rolled：骰子在真的桌上，這一排沒有東西可印。 -->
@@ -2066,7 +2366,10 @@ onBeforeUnmount(() => {
         <button class="b3d-choice" :disabled="!canPay || charaForced" @click="pickResult('success')">
           <img :src="asset(`image/ICON/${playedMove.type}.png`)" class="b3d-chip" :alt="playedMove.type">
           <span class="b3d-choice-text">{{ t('battle3d.success') }}</span>
-          <span class="b3d-choice-dmg">{{ playedMove.baseDamage }}</span>
+          <!-- 進化卡沒有傷害，印 0 是沒有意義的 —— 這一擲真正的結果是進化成功還是失敗，
+               而那是進化骰決定的，不是能量。那個數字的位置改印結果（跟 2D 版面一致）。 -->
+          <span v-if="withEvolveDie" class="b3d-evolve-outcome" :class="{ hit: evolveHit }">{{ evolveLabel || '—' }}</span>
+          <span v-else class="b3d-choice-dmg">{{ liveDamage }}</span>
         </button>
 
         <button
@@ -2085,6 +2388,19 @@ onBeforeUnmount(() => {
              實體骰：骰子在真的桌上，app 看不到，成功還是失敗只能由人自己判讀，兩邊都開。 -->
         <button class="b3d-choice fail" :disabled="!canFail" @click="pickResult('fail')">
           <span class="b3d-choice-text">{{ t('battle3d.fail') }}</span>
+        </button>
+
+        <!-- 收回這一招，退回選招。
+             實體骰尤其需要：那個模式下招式一放上槽就問結果，但桌上的骰子不見得已經
+             擲好了 —— 沒有這顆按鈕的話，面板一跳出來就只剩「回報一個還沒發生的結果」
+             這條路。連打（repeatActive）時收不回來，那一招是上一回合指定要再打一次的。 -->
+        <button
+          v-if="live"
+          class="b3d-choice back"
+          :disabled="turn.state.repeatActive"
+          @click="goBackToMoveSelect"
+        >
+          <span class="b3d-choice-text">{{ t('common.back') }}</span>
         </button>
       </div>
     </div>
@@ -2291,18 +2607,76 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 .b3d-foehand.on { background: #AEFF3E; color: #2A2A2A; border-color: #AEFF3E; }
-/* 挑骰子的提示。擺在骰子區上方、不擋住桌面中間 —— 要一邊讀一邊點桌上的骰子。 */
-.b3d-droppick {
+/* 這一回合開頭的提醒。貼在 banner 底下，不擋桌面。 */
+.b3d-notices {
   position: absolute; z-index: 4;
   left: 50%; transform: translateX(-50%);
-  bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
-  padding: 0.4rem 0.875rem;
-  border-radius: 999px;
-  font-size: 0.8125rem; font-weight: 700;
-  background: var(--b3d-panel); backdrop-filter: var(--b3d-panel-blur);
-  color: #F2F0E9;
+  top: calc(var(--topbar-offset, 3rem) + 0.5rem);
+  display: flex; flex-direction: column; gap: 0.25rem; align-items: center;
   pointer-events: none;
 }
+.b3d-notice {
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.75rem; font-weight: 700;
+  background: var(--b3d-panel); backdrop-filter: var(--b3d-panel-blur);
+  color: #F2F0E9;
+}
+
+/* 返回鍵。排在最後、低調一點 —— 它不是這一擲的結果之一。 */
+.b3d-choice.back {
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  color: #C9C6BD;
+  font-size: 0.8125rem;
+}
+
+/* 實體骰的進化回報：兩顆大一點的按鈕，點了才算數。 */
+.b3d-evolve-ask {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  flex-wrap: wrap;
+}
+.b3d-evolve-ask-label { font-size: 0.75rem; font-weight: 700; color: #F2F0E9; }
+.b3d-evolve-face {
+  display: flex; align-items: center; gap: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.5rem;
+  border: 2px solid transparent;
+  background: rgba(255, 255, 255, 0.1);
+  color: #F2F0E9;
+  font-size: 0.75rem; font-weight: 800;
+}
+.b3d-evolve-face.on { border-color: #AEFF3E; background: rgba(174, 255, 62, 0.18); }
+
+/* 進化這一擲的結果，印在原本放傷害數字的位置。 */
+.b3d-evolve-outcome {
+  font-size: 0.875rem; font-weight: 800;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #F2F0E9;
+  white-space: nowrap;
+}
+.b3d-evolve-outcome.hit { background: #AEFF3E; color: #2A2A2A; }
+
+/* 挑哪幾顆不擲的面板。 */
+.b3d-droppick { padding: 0.75rem; }
+.b3d-droppick-title { font-size: 0.8125rem; font-weight: 700; color: #F2F0E9; margin-bottom: 0.625rem; }
+.b3d-droppick-row { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
+.b3d-droppick-die {
+  display: flex; flex-direction: column; gap: 0.375rem;
+  padding: 0.5rem; border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid transparent;
+  color: #F2F0E9;
+}
+/* 選中的是「不擲的那一顆」，所以標記畫成淡掉＋框起來，不是亮起來 ——
+   亮起來會讀成「這顆要擲」。 */
+.b3d-droppick-die.off { opacity: 0.45; border-color: #F2F0E9; }
+.b3d-droppick-name { font-size: 0.6875rem; font-weight: 700; display: flex; gap: 0.25rem; justify-content: center; }
+.b3d-droppick-faces { display: flex; gap: 0.1875rem; }
+.b3d-droppick-face { display: flex; }
 /* 第三顆，接在查看對方招式右邊。尺寸要在這裡再寫一次：.b3d-btn 的 padding 會蓋過
    元件自己那份，不重寫的話只有這一顆是圓角方塊。 */
 .b3d-mode {

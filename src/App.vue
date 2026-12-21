@@ -180,13 +180,18 @@ const inBattleBoard = computed(() => IN_TURN_PHASES.includes(state.phase))
 const use3dBoard = computed(() =>
   state.boardMode === BOARD_MODE.table3d && inBattleBoard.value)
 
-// 誰坐在桌子近側。同機對戰兩個人輪流拿同一支手機，換手時整張桌子要翻面 ——
-// 正在操作的人必須在自己面前看到自己的牌，不然他要隔著桌子讀對面的字。
+// 桌面要重建的時機，當 :key 用。
 //
-// 當 :key 用：換人就重建場景（實測約 0.2 秒）。翻面牽涉到手牌、角色、立牌、骰子、
-// 血條五樣東西，逐一改比整個重建更容易漏掉其中一樣，而換手本來就是個停頓點。
-// 連線對戰 myKey 不會變，所以這個值固定，不會重建。
-const boardSeat = computed(() => online.myKey.value || state.turnPlayer)
+// 換手 —— 同機對戰兩個人輪流拿同一支手機，正在操作的人必須在自己面前看到自己的牌，
+//         不然他要隔著桌子讀對面的字。連線對戰 myKey 不會變，所以不會因為換手重建。
+// 進化 —— 手牌整組換成下一階的四張，角色、血量上限也跟著變。
+//
+// 兩種都是整桌重建（實測約 0.2 秒）而不是逐項更新：牽涉到手牌、角色、立牌、骰子、
+// 血條五樣東西，逐一改比整個重建更容易漏掉其中一樣，而這兩個時刻本來就是停頓點。
+const boardSeat = computed(() => {
+  const seat = online.myKey.value || state.turnPlayer
+  return `${seat}:${state.players[seat]?.stageIndex || 0}`
+})
 
 // Each side has their own modal slot (state.modals.A / .B) so opening one never closes the
 // other's — this picks out whichever slot this client should actually render: your own seat
