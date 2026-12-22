@@ -5072,7 +5072,7 @@
       "chara_die1": "立,上,左,右",
       "chara_effect1": "次の相手の番、相手の振るエネコロを2個少なくする。",
       "chara_effect_type1": "MOD_DICE_ENEMY",
-      "chara_effect_value1": 2,
+      "chara_effect_value1": -2,
       "chara_die2": null,
       "chara_effect2": null,
       "chara_effect_type2": null,
