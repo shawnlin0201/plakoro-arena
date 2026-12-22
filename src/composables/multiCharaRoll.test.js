@@ -49,8 +49,12 @@ const die = t => ({
   dualSlots: [{ kind: 'dual', types: [t, t] }, { kind: 'dual', types: [t, t] }]
 })
 
-/** 開一場對戰，A 帶這一招，走到「第一擲已經判定完」為止。 */
-function openTurn(w, { copyRow }) {
+/**
+ * 開一場對戰，A 帶這一招，走到「第一擲已經判定完」為止。
+ *
+ * @param pickRow  要選角色骰的哪一列（預設選「合計 N 擲」那一列）
+ */
+function openTurn(w, { copyRow = false, pickRow = null } = {}) {
   const mv = toMove(w)
   const foeMv = { ...toMove(w), id: 'FOE-1' }
   const movesMap = { [mv.id]: mv, [foeMv.id]: foeMv }
@@ -75,7 +79,7 @@ function openTurn(w, { copyRow }) {
   battle.pickMove(mv.id)
 
   const paid = mv.cost.map(c => (c === '無色' ? mv.type : c))
-  const multiRow = mv.chara.find(r => /^DAMAGE_EXTRA_\d+CHARADICE$/.test(r.type))
+  const multiRow = pickRow || mv.chara.find(r => /^DAMAGE_EXTRA_\d+CHARADICE$/.test(r.type))
   battle.setDiceRollResult(multiRow.orientations[0], paid, true, [], paid.map(t => [t]))
   const dmgInfo = battle.computeDisplayDamage(mv, battle.state.players.A, battle.state.players.B)
   // copyRow：模擬畫面傳進來的是另一份拷貝（參照對不上），這是真的會發生的情況。
@@ -126,5 +130,68 @@ describe('合計 N 擲的招式', () => {
       if (hits !== 1) bad.push(`${w.id} ${w.waza_name} → 拷貝的那一列沒算到（hits=${hits}）`)
     }
     expect(bad).toEqual([])
+  })
+})
+
+
+/*
+ * 其餘會動到角色骰的效果家族，一樣掃一輪。
+ *
+ * 不變量只有一條，但它把整個家族都蓋住了：**虛擬骰模式下，引擎不該停下來請人回報
+ * 一顆 app 自己擲得出來的骰子**。停在 charaThrowTask（真的擲）可以，停在要人填數字
+ * 的那幾種 effectPrompt 就是漏了一處 —— 水箭龜那一招就是這樣被發現的。
+ *
+ * 招式清單從卡面掃出來，所以新卡自動納入。
+ */
+const SELF_REPORT_KINDS = ['charaDiceStep', 'charaDiceEnemyManual', 'charaDiceSelect', 'charaDiceRepeat', 'diceNumber']
+
+/** 每一張效果會碰到角色骰的招式，連同那一列。 */
+const CHARA_DICE_MOVES = []
+for (const w of WAZA) {
+  for (let i = 1; i <= 3; i++) {
+    const type = w[`chara_effect_type${i}`]
+    if (!type || !/CHARADICE/.test(String(type))) continue
+    CHARA_DICE_MOVES.push({ w, type, rowIndex: i - 1 })
+  }
+}
+
+describe('所有會動到角色骰的效果', () => {
+  it('名冊裡這類招式不只一個家族', () => {
+    const families = new Set(CHARA_DICE_MOVES.map(x => String(x.type).replace(/_[^_]*$/, '')))
+    expect(families.size).toBeGreaterThanOrEqual(4)
+    expect(CHARA_DICE_MOVES.length).toBeGreaterThanOrEqual(12)
+  })
+
+  it('虛擬骰下，沒有任何一張會叫玩家自己回報骰子', () => {
+    const bad = []
+    for (const { w, type, rowIndex } of CHARA_DICE_MOVES) {
+      const mv = toMove(w)
+      const row = mv.chara[rowIndex]
+      if (!row) continue
+      let battle
+      try {
+        battle = openTurn(w, { pickRow: row })
+      } catch (e) {
+        bad.push(`${w.id} ${w.waza_name}（${type}）→ 丟例外 ${e.message}`)
+        continue
+      }
+      const ep = battle.state.effectPrompt
+      if (ep && SELF_REPORT_KINDS.includes(ep.kind)) {
+        bad.push(`${w.id} ${w.waza_name}（${type}）→ 停在 ${ep.kind}，那是要人自己填的`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('連打型（サンダーチェイン）每一輪也是真的擲', () => {
+    const chain = WAZA.find(x => x.id === 'EBW01-039')
+    expect(chain, '名冊裡應該有サンダーチェイン').toBeTruthy()
+    const mv = toMove(chain)
+    const row = mv.chara.find(r => /REPEAT/.test(String(r.type)))
+    expect(row, 'サンダーチェイン 應該有重複那一列').toBeTruthy()
+    const battle = openTurn(chain, { pickRow: row })
+    // 重複型是「中了就再擲一次」，所以第一擲中之後一定還有下一擲。
+    expect(battle.state.phase).toBe('charaThrowTask')
+    expect(battle.state.charaThrowTask).toBeTruthy()
   })
 })
