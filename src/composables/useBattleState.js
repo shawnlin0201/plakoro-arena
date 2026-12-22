@@ -826,13 +826,26 @@ export function useBattleState(movesRef, charactersRef = null) {
       : Math.max(ctx.dmgToOpp, 0)
     const dmgToSelf = ctx.dmgToSelf
 
-    playEffectOn(oppKey, mv.type, dmgToOpp, () => {
-      opp.hp = Math.max(opp.hp - dmgToOpp, 0)
-      // Recorded here rather than from dmgToOpp alone, because a shield can reduce it to
-      // zero — "took no damage" has to mean what actually reached them.
-      if (dmgToOpp > 0) opp.tookDamage = true
+    /*
+     * 自傷先結算，打對面在後。
+     *
+     * 順序是規則，不只是演出：ボルテッカー、だいばくはつ 這類招式會先把自己打到 0 ——
+     * 那時這一局就結束了，出招的這一方輸，對面那一下不會發生。先打對面再自傷的話，
+     * 同一個局面會變成「兩邊同時歸零」，而那是另一種結果。
+     *
+     * 回血（dmgToSelf 為負）走同一條路，只是它不會讓人歸零。
+     */
+    const strikeOpponent = () => {
+      playEffectOn(oppKey, mv.type, dmgToOpp, () => {
+        opp.hp = Math.max(opp.hp - dmgToOpp, 0)
+        // Recorded here rather than from dmgToOpp alone, because a shield can reduce it to
+        // zero — "took no damage" has to mean what actually reached them.
+        if (dmgToOpp > 0) opp.tookDamage = true
+        setTimeout(finishSelf, 1000)
+      }, moverKey, !!ctx.isMiss)
+    }
 
-      const finishSelf = () => {
+    const finishSelf = () => {
         if (opp.hp <= 0 || mover.hp <= 0) {
           let winnerKey
           if (opp.hp <= 0 && mover.hp <= 0) winnerKey = oppKey
@@ -893,18 +906,20 @@ export function useBattleState(movesRef, charactersRef = null) {
         handOffTurn(oppKey)
       }
 
-      if (dmgToSelf !== 0) {
-        setTimeout(() => {
-          playEffectOn(moverKey, mv.type, dmgToSelf, () => {
-            if (dmgToSelf > 0) mover.hp = Math.max(mover.hp - dmgToSelf, 0)
-            else mover.hp = Math.min(mover.hp - dmgToSelf, mover.maxHp)
-            setTimeout(finishSelf, 1000)
-          })
-        }, 250)
-      } else {
-        setTimeout(finishSelf, 1000)
-      }
-    }, moverKey, !!ctx.isMiss)
+    if (dmgToSelf !== 0) {
+      playEffectOn(moverKey, mv.type, dmgToSelf, () => {
+        if (dmgToSelf > 0) mover.hp = Math.max(mover.hp - dmgToSelf, 0)
+        else mover.hp = Math.min(mover.hp - dmgToSelf, mover.maxHp)
+        // 自傷把自己打到 0 了 —— 這一局在這裡就結束，對面那一下不會發生。
+        if (mover.hp <= 0) {
+          setTimeout(finishSelf, 1000)
+          return
+        }
+        setTimeout(strikeOpponent, 250)
+      })
+    } else {
+      strikeOpponent()
+    }
   }
 
   // 再來一場。骰子模式留著 —— 桌上那盒骰子不會因為打完一場就換掉，每場都問一次是在
