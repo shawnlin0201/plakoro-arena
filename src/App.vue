@@ -230,8 +230,10 @@ onBeforeUnmount(uninstallButtonSfx)
            例外，所以判斷寫在這裡，不是寫進 GlobalTopBar 讓它去猜哪些模式該躲。 -->
       <GlobalTopBar v-if="mode !== 'hpCounter'" />
       <MusicPlayer v-if="showMusicPlayer" />
+      <!-- 3D 對戰桌自己畫了一顆返回鍵（它要讓開上緣那條 banner，位置只有它知道），
+           所以這一顆在那個模式下不出場 —— 兩顆疊在同一個角落只會讓人不知道按哪個。 -->
       <button
-        v-if="canExitToHome"
+        v-if="canExitToHome && !use3dBoard"
         class="home-exit-btn"
         :aria-label="t('app.backToHome')"
         @click="showExitConfirm = true"
@@ -274,7 +276,9 @@ onBeforeUnmount(uninstallButtonSfx)
         <FirstPickWheel v-else-if="state.phase === 'drawingFirst'" :winner-key="state.pendingFirstPick" />
         <!-- 3D 對戰桌自己畫出招與擲骰（它跟 2D 版面共用 useDiceTurn 那份規則），
              所以那兩個 overlay 在 3D 模式下不出場，否則會蓋在桌子上。 -->
-        <Battle3DPreviewApp v-else-if="use3dBoard" :key="boardSeat" live @back="battle.backToSelect?.()" />
+        <!-- 桌子自己那顆返回鍵走跟 2D 一樣的路：先問再離開。對戰中按到它等於放棄
+             這一局，而它就在螢幕邊緣，玩的時候很容易誤觸。 -->
+        <Battle3DPreviewApp v-else-if="use3dBoard" :key="boardSeat" live @back="showExitConfirm = true" />
         <Board v-else :turn-mode="inBattleBoard" />
 
         <MoveSelectPanel v-if="state.phase === 'moveSelect' && !use3dBoard" />

@@ -1240,9 +1240,14 @@ async function buildDice() {
 
   const charaOnly = props.live && !!turn.state.charaThrowTask
   const evolving = props.live && turn.withEvolveDie.value
+  // 挑「不擲哪幾顆」的時候，桌上要擺得出全部可用的那幾顆 —— 不然會變成「程式先替你
+  // 挑好前幾顆擺上桌，你挑的卻是另一組」，挑到沒上桌的那顆時畫面完全不動。
+  const picking = props.live && turn.choosingDice.value
   dieDefs = (evolving || charaOnly)
     ? []
-    : (props.live ? turn.diceForThrow(turn.availableDice.value) : [fireDie(), fireDie(), fireDie()])
+    : props.live
+      ? (picking ? turn.availableDice.value : turn.diceForThrow(turn.availableDice.value))
+      : [fireDie(), fireDie(), fireDie()]
 
   const [energy, chara] = await Promise.all([
     Promise.all(dieDefs.map(buildEnergyDieFaces)),
@@ -1770,6 +1775,8 @@ const diceSignature = computed(() => {
   // 補擲角色骰的那幾輪：桌上只留那一顆，其餘收起來 —— 這一擲讀的只有它。
   if (turn.state.charaThrowTask) return 'charaTask'
   if (turn.withEvolveDie.value) return 'evolve'
+  // 還在挑哪幾顆不擲：桌上擺全部（看得到自己在挑什麼）。挑完才收成這一擲要丟的那幾顆。
+  if (turn.choosingDice.value) return `all:${turn.availableDice.value.length}`
   return `e:${turn.energyCount.value}:${[...turn.dropped.value].sort().join(',')}`
 })
 
