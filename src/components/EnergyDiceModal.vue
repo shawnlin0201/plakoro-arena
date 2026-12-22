@@ -14,6 +14,13 @@ import ChipIcon from './dice/ChipIcon.vue'
 const props = defineProps({
   initialDice: { type: Array, default: null },
   /*
+   * 這個人的進化線有幾階。基礎三顆，每多一階多一顆（見 useDiceTurn 的 stageBonus）。
+   *
+   * 沒帶進化卡的角色就是一階，三格 —— 給他五格等於要他配兩顆這一場永遠用不到的骰子，
+   * 而那兩格還會讓人以為自己漏了什麼沒設定。
+   */
+  stages: { type: Number, default: 1 },
+  /*
    * 變幻斬（EBW02-002 へんげぎり）用的模式。
    *
    * 卡面：「自分のエネコロを1個選び、カスタムチップを好きなだけつけ替える。」
@@ -43,10 +50,11 @@ function cloneDie(die) {
 //
 // 一次問完而不是進化時才跳出來問：進化發生在對手等著的時候，那不是停下來配骰的時機。
 // 沒帶進化卡的人也會看到五格，那兩格就是永遠用不到 —— 比「配到一半被打斷」好。
-const DICE_SLOTS = 5
 const BASE_SLOTS = 3
+// 幾格。進化線每多一階多一顆；沒帶進化卡的角色就是三格。
+const slotCount = BASE_SLOTS + Math.max(0, (props.stages || 1) - 1)
 const dice = ref(
-  Array.from({ length: DICE_SLOTS }, (_, i) => {
+  Array.from({ length: slotCount }, (_, i) => {
     const seed = props.initialDice && props.initialDice[i]
     return seed ? cloneDie(seed) : randomDie()
   })

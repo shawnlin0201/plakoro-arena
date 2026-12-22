@@ -425,7 +425,7 @@ const successDmgClass = computed(() => {
         <div class="dr-reroll-title">{{ t('dice.dropPickTitle', { n: mustDrop }) }}</div>
         <div class="dr-reroll-dice">
           <button
-            v-for="(die, i) in (p.energyDice || [])"
+            v-for="(die, i) in availableDice"
             :key="i"
             class="dr-reroll-die"
             :class="{ on: dropped.includes(i) }"

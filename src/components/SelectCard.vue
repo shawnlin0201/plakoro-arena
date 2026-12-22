@@ -124,6 +124,7 @@ function confirmEnergyDice(dice) {
     <EnergyDiceModal
       v-if="showEnergyDiceSetup"
       :initial-dice="p.energyDice"
+      :stages="(p.loadout || []).length || 1"
       @close="showEnergyDiceSetup = false"
       @confirm="confirmEnergyDice"
     />

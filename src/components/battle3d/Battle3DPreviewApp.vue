@@ -1238,8 +1238,9 @@ async function buildDice() {
   clearDice()
   if (props.live && !turn.appRollsDice.value) return
 
+  const charaOnly = props.live && !!turn.state.charaThrowTask
   const evolving = props.live && turn.withEvolveDie.value
-  dieDefs = evolving
+  dieDefs = (evolving || charaOnly)
     ? []
     : (props.live ? turn.diceForThrow(turn.availableDice.value) : [fireDie(), fireDie(), fireDie()])
 
@@ -1473,10 +1474,14 @@ function animate(now = performance.now()) {
       // 釘住的那幾顆放回去，不然下一擲它們也飛不動。
       unpinAfterSettle.forEach(({ body }) => { body.mass = 1; body.updateMassProperties() })
       unpinAfterSettle = []
-      // live：這一擲是真的 —— 把停下來的那幾面寫回引擎，結算才有東西可讀。
-      // 付不付得起用引擎那份 canPayCost，不是這裡的 paysCost：兩份算法一旦分岔，
-      // 同一擲會在 3D 判成功、在 2D 判失敗。
-      if (props.live) writeRollToEngine(r)
+      // live：這一擲是真的。補擲角色骰的那幾輪只回報那一面，其餘才是整擲的結果。
+      if (props.live) {
+        if (turn.state.charaThrowTask) {
+          turn.battle.submitCharaThrowResult(r.chara, transformsOf(dice))
+        } else {
+          writeRollToEngine(r)
+        }
+      }
     }
   }
 
@@ -1724,13 +1729,18 @@ function damageOf(result) {
 //
 // 每顆骰子擲出什麼屬性（energyDieTypes）也要一起帶 —— 結算時有效果會問「第幾顆骰子
 // 是什麼」，只給攤平的總表答不出來。
-async function writeRollToEngine(r) {
-  const { canPayCost } = await import('../../game/energyPayment')
-  const perDie = dice.filter(d => d.kind === 'energy').map(d => faceTypes(d.die, d.faceByAxis[topFaceOf(d.body)]))
-  const transforms = dice.map(d => ({
+/** 骰子停下來的位置與姿勢。連線對戰的另一邊用它重播同一擲。 */
+function transformsOf(list) {
+  return list.map(d => ({
     p: [d.body.position.x, d.body.position.y, d.body.position.z],
     q: [d.body.quaternion.x, d.body.quaternion.y, d.body.quaternion.z, d.body.quaternion.w]
   }))
+}
+
+async function writeRollToEngine(r) {
+  const { canPayCost } = await import('../../game/energyPayment')
+  const perDie = dice.filter(d => d.kind === 'energy').map(d => faceTypes(d.die, d.faceByAxis[topFaceOf(d.body)]))
+  const transforms = transformsOf(dice)
   // 進化招不用能量，所以它永遠付得起 —— canPayCost 對空費用本來就回 true，但寫明
   // 比較不會有人以為少擲了什麼。進化骰那一面要一起帶，SPECIAL_EVOLVE 讀的就是它。
   const wasReroll = turn.state.phase === 'rerollThrow'
@@ -1757,6 +1767,8 @@ const diceSignature = computed(() => {
   if (!props.live) return 'preview'
   if (!turn.appRollsDice.value) return 'physical'
   if (!turn.mv.value) return 'none'
+  // 補擲角色骰的那幾輪：桌上只留那一顆，其餘收起來 —— 這一擲讀的只有它。
+  if (turn.state.charaThrowTask) return 'charaTask'
   if (turn.withEvolveDie.value) return 'evolve'
   return `e:${turn.energyCount.value}:${[...turn.dropped.value].sort().join(',')}`
 })
@@ -1877,6 +1889,20 @@ const choosingDice = computed(() => (props.live ? turn.choosingDice.value : fals
 // 擲完之後對手可以指定我其中幾顆重擲。流程中途換人做決定：下指令的人挑哪幾顆，
 // 骰子的主人重擲 —— 這是全遊戲唯一一個回合中途換 actor 的地方，所以 phase 自己就
 // 分成 rerollPick / rerollThrow 兩段，這裡照著讀就好，不用自己推。
+/*
+ * 同一招要再擲的角色骰（合計 N 擲、重複型、對手擲的那幾種）。
+ *
+ * 用桌上這顆去擲，而不是另外疊一層 2D 的擲骰介面：那顆骰子就在眼前，再開一個視窗
+ * 擲一顆長得一樣的，等於告訴玩家「剛剛那顆不算」。畫面上只多一行「第幾擲、目前
+ * 成功幾次」。
+ */
+const charaTask = computed(() => (props.live ? turn.state.charaThrowTask : null))
+const charaTaskMine = computed(() => {
+  const t = charaTask.value
+  if (!t) return false
+  return !turn.online.myKey.value || turn.online.myKey.value === t.rollerKey
+})
+
 const rerollReq = computed(() => (props.live ? turn.state.diceRerollRequest : null))
 const rerollPicking = computed(() => props.live && turn.state.phase === 'rerollPick')
 const rerollThrowing = computed(() => props.live && turn.state.phase === 'rerollThrow')
@@ -1912,6 +1938,8 @@ const sheetOpen = computed(() => {
   if (!props.live) return !!rolled.value
   // 引擎說這一步不是我的、或根本不在擲骰那一段，就不該問我結果。
   if (!turn.canResolveRoll.value) return false
+  // 還在補擲角色骰，這一招的結果還沒定 —— 面板這時候開會疊在補擲上面。
+  if (charaTask.value) return false
   // 實體骰：招式一放上槽就問，桌上沒有骰子可等。
   if (!turn.appRollsDice.value) return !!playedMove.value
   // 虛擬骰：問引擎有沒有這一擲的結果，而不是問桌上的骰子停了沒 ——
@@ -2240,6 +2268,26 @@ onBeforeUnmount(() => {
       </svg>
     </button>
 
+    <!-- 補擲角色骰：桌上那顆就是要擲的那顆，這裡只講還要擲幾次。 -->
+    <div v-if="charaTask" class="b3d-notices">
+      <span class="b3d-notice">
+        {{ charaTaskMine ? t('diceTask.charaYourTurn') : t('diceTask.charaWaiting') }}
+      </span>
+      <span class="b3d-notice">
+        {{ t('diceTask.charaOrientationHint') }}
+        <img
+          v-for="ori in charaTask.orientations"
+          :key="ori"
+          :src="asset(`image/ICON/${ori}.png`)"
+          class="b3d-notice-icon"
+          :alt="ori"
+        >
+      </span>
+      <span v-if="charaTask.progress" class="b3d-notice">
+        {{ t('diceTask.charaProgressStep', charaTask.progress) }}
+      </span>
+    </div>
+
     <!-- 這一回合開頭要先做的事：對手指定我出哪一招、我有幾顆骰子要重擲。
          跟 2D 版面讀的是同一組 notice，文案也同一份 —— app 擋得住的只有「指定招式」，
          其餘兩件靠桌上的人照著做，所以更要講出來。 -->
@@ -2276,10 +2324,12 @@ onBeforeUnmount(() => {
          文案借 2D 版面同一句（dice.dropPickTitle），兩邊問的是同一件事。 -->
     <div v-if="choosingDice" class="b3d-modal">
       <div class="b3d-sheet b3d-droppick">
+        <!-- 只列這一階用得到的那幾顆。進化後才解鎖的（骰 4、骰 5）還沒上桌，
+             擺進來選等於讓人「放棄一顆本來就不會擲的骰子」。 -->
         <div class="b3d-droppick-title">{{ t('dice.dropPickTitle', { n: mustDrop }) }}</div>
         <div class="b3d-droppick-row">
           <button
-            v-for="(die, i) in (turn.p.value.energyDice || [])"
+            v-for="(die, i) in turn.availableDice.value"
             :key="i"
             class="b3d-droppick-die"
             :class="{ off: droppedIdx.includes(i) }"
@@ -2616,6 +2666,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .b3d-notice {
+  display: flex; align-items: center; gap: 0.25rem;
   padding: 0.3rem 0.75rem;
   border-radius: 999px;
   font-size: 0.75rem; font-weight: 700;
@@ -2659,6 +2710,8 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .b3d-evolve-outcome.hit { background: #AEFF3E; color: #2A2A2A; }
+
+.b3d-notice-icon { width: 1rem; height: 1rem; object-fit: contain; }
 
 /* 挑哪幾顆不擲的面板。 */
 .b3d-droppick { padding: 0.75rem; }

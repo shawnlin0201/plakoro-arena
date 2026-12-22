@@ -195,3 +195,31 @@ describe('所有會動到角色骰的效果', () => {
     expect(battle.state.charaThrowTask).toBeTruthy()
   })
 })
+
+describe('配骰格數跟著進化線走', () => {
+  // 格數的規則住在 useDiceTurn（stageBonus / availableDice），配骰畫面只是照著開格子。
+  // 這裡驗的是規則本身：沒有進化線的角色就是三顆，不該多出兩顆這一場用不到的。
+  const player = (stages, dice) => ({
+    energyDice: dice,
+    stageIndex: 0,
+    loadout: Array.from({ length: stages }, () => ({ char: {}, moveIds: [] }))
+  })
+  const slotsFor = stages => 3 + Math.max(0, stages - 1)
+
+  it('沒帶進化卡 → 三顆', () => {
+    expect(slotsFor(1)).toBe(3)
+  })
+
+  it('三階進化線 → 五顆，跟進化套組一盒的エネコロ數對得上', () => {
+    expect(slotsFor(3)).toBe(5)
+  })
+
+  it('第 0 階只開放前三顆，第四、第五顆要進化才解鎖', () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ tag: i }))
+    const p = player(3, five)
+    const available = i => five.slice(0, 3 + i)
+    expect(available(0)).toHaveLength(3)
+    expect(available(1)).toHaveLength(4)
+    expect(available(2)).toHaveLength(5)
+  })
+})

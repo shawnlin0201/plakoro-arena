@@ -284,7 +284,11 @@ onBeforeUnmount(uninstallButtonSfx)
           resolve-phase
         />
         <EffectPromptOverlay v-if="state.phase === 'effectPrompt'" />
-        <ExtraRollOverlay v-if="state.phase === 'charaThrowTask' || state.phase === 'energyThrowTask'" />
+        <!-- 3D 模式下角色骰的補擲由桌子自己接（用桌上那顆去擲），所以這一層只留給
+             能量骰的補擲 —— 那幾顆擲的是對手配的骰子，桌上沒有現成的可以用。 -->
+        <ExtraRollOverlay
+          v-if="state.phase === 'energyThrowTask' || (state.phase === 'charaThrowTask' && !use3dBoard)"
+        />
         <TurnResultOverlay v-if="state.phase === 'turnResultConfirm'" />
         <WinScreen v-if="state.phase === 'win'" />
         <Modal v-if="activeModalKey" :player-key="activeModalKey" />
