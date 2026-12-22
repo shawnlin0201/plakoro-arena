@@ -1,4 +1,5 @@
 import { STEP, plantMod, modOf } from './turnMods'
+import { EVOLVE_FACE, advanceStage } from './evolution'
 
 export function pushDiceModBadge(player, name, type) {
   if (!player.diceModBadges) player.diceModBadges = []
@@ -16,13 +17,32 @@ export function pushDiceModBadge(player, name, type) {
 // 已經擲過的那一次當成第 1 擲 —— 中不中由 result 決定。剩下的由效果佇列一次問一擲。
 //
 // @returns {{ceIndex:number, entry:object, multi:{thrown:number,hits:number}}|null}
+/**
+ * 玩家選到的是這一招的第幾列角色骰效果。
+ *
+ * 先比物件本身，比不出來才比內容。只比物件是不夠的：畫面傳進來的那一列不保證跟引擎
+ * 手上的是同一個物件 —— 招式資料經過一次拷貝（另一個 useCharacterData 實例、一次
+ * JSON 來回、或快照還原）參照就斷了，而斷掉的後果不是報錯，是「玩家明明選了加成那
+ * 一列，傷害卻少算一次」。
+ *
+ * 內容用「效果型別 + 方位」當鍵：同一招裡兩列不可能兩者都一樣 —— 那樣它們就是同一列。
+ */
+export function charaRowIndex(chara, ce) {
+  if (!ce || !Array.isArray(chara)) return -1
+  const direct = chara.indexOf(ce)
+  if (direct >= 0) return direct
+  const key = r => `${r.type || ''}|${(r.orientations || []).join(',')}`
+  const want = key(ce)
+  return chara.findIndex(r => key(r) === want)
+}
+
 export function multiRollStart(mv, result) {
   if (!mv || !result || result.kind === 'fail') return null
   const chara = mv.chara || []
   const idx = chara.findIndex(ce => /^DAMAGE_EXTRA_(\d+)CHARADICE$/.test(ce.type || ''))
   if (idx < 0) return null
   const ce = chara[idx]
-  const hit = result.kind === 'chara' && result.ce === ce
+  const hit = result.kind === 'chara' && charaRowIndex(chara, result.ce) === idx
   return {
     ceIndex: idx,
     entry: { type: ce.type, value: ce.value },
@@ -414,21 +434,39 @@ function applyOneEffect(eff, ctx, answer) {
       // The one of the four the app can actually enforce: it owns the move-select screen.
       plantMod(ctx.opp, { step: STEP.MOVE_SELECT, kind: 'pickedByOpponent', from: ctx.mv.name, notice: 'pickEnemyWaza' })
       return null
-    // 進化セット 01–03 的「進化チャンス！」。它要第三顆骰（進化サイコロ）與中途把角色
-    // 換成下一階，兩件事引擎都還沒有 —— 這不是補一個 handler 能解決的，所以先只種一個
-    // 記號讓畫面說得出「這裡要擲進化骰」，狀態不動。
+    // 進化セット 01–03 的「進化チャンス！」。
     //
-    // 帶這兩個效果的卡在資料裡是 battle_ready: false，正常玩不到；留著這兩個 case 是為了
-    // 讓「沒有 handler」與「有 handler 但還沒實作機制」分得開 —— 前者會被 roster 的測試
-    // 擋下來，後者是刻意的。
+    // 進化骰跟角色骰同時擲（DiceOverlay 把它排在角色骰後面一起丟），所以這裡不擲骰 ——
+    // 讀的是桌上已經停好的那一面。擲骰是玩家的動作，引擎只負責讀。
+    //
+    // 擲失敗就什麼都不發生，連記號都不留：這一招本來就是賭一把，失敗不是狀態。
     case "SPECIAL_EVOLVE":
-      plantMod(ctx.mover, { step: STEP.DICE_ROLL, kind: 'evolve', hpBonus: eff.value, from: ctx.mv.name, notice: 'evolve' })
+      // 換上的四招是選角時就選好的那一組（見 useBattleState 的 confirmCharacterMoves）——
+      // 進化發生在對手等著的時候，那不是停下來挑牌的時機。
+      if (ctx.evolveFace === EVOLVE_FACE.hit) ctx.evolved = advanceStage(ctx.mover, eff.value)
       return null
+    // 角色骰站立：再一回合。卡面括號寫明「進化サイコロが失敗でも行う」，所以它跟上面
+    // 那一條完全獨立 —— 這一列是玩家從角色骰效果裡選出來的，進化成不成功不影響它。
     case "SPECIAL_EXTRA_TURN":
-      plantMod(ctx.mover, { step: STEP.MOVE_SELECT, kind: 'extraTurn', n: eff.value, from: ctx.mv.name, notice: 'extraTurn' })
+      ctx.extraTurn = eff.value || 1
       return null
+    // 變幻斬（EBW02-002 へんげぎり）。卡面：「自分のエネコロを1個選び、カスタムチップを
+    // 好きなだけつけ替える。（自分の持っているカスタムチップを使う。）」
+    //
+    // 這不是「下個回合」的修飾，是把骰子實際改裝了 —— 換上去就一直是那樣，直到再被換。
+    // 所以不種 mod，直接問玩家要換哪一顆、換成什麼，然後寫進 energyDice。
+    //
+    // 這一擲已經擲完了，改裝從下一次擲骰才看得到效果。卡面也沒說它會影響當下這一擲。
+    //
+    // 玩家手上有哪些晶片，app 不知道（那是實體零件），所以不限制可選的種類 ——
+    // 跟配骰畫面同一個做法。擋在這裡只會擋到誠實的人。
     case "SPECIAL_SWAP_CHIP":
-      plantMod(ctx.mover, { step: STEP.DICE_ROLL, kind: 'swapChip', n: eff.value, from: ctx.mv.name, notice: 'swapChip' })
+      if (answer === undefined) return { kind: 'swapChip', targetKey: ctx.moverKey, count: eff.value }
+      // null = 玩家看過但決定不換。放棄也是一個答案，不能當成還沒答。
+      if (answer && Number.isInteger(answer.dieIndex) && answer.die) {
+        const dice = ctx.mover.energyDice
+        if (dice && dice[answer.dieIndex]) dice[answer.dieIndex] = answer.die
+      }
       return null
     case "SPECIAL_BIND_WAZA":
       if (answer === undefined) return { kind: 'bindWaza', targetKey: ctx.oppKey, count: eff.value }

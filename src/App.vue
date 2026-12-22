@@ -12,6 +12,7 @@ import OnlineApp from './components/online/OnlineApp.vue'
 import LeaderboardApp from './components/LeaderboardApp.vue'
 import FirstPickWheel from './components/FirstPickWheel.vue'
 import SelectBoard from './components/SelectBoard.vue'
+import DiceModePicker from './components/DiceModePicker.vue'
 import MoveSelectPanel from './components/MoveSelectPanel.vue'
 import DiceOverlay from './components/DiceOverlay.vue'
 import EffectPromptOverlay from './components/EffectPromptOverlay.vue'
@@ -23,6 +24,7 @@ import TurnCutIn from './components/TurnCutIn.vue'
 import TurnStepper from './components/TurnStepper.vue'
 import HandbookApp from './components/handbook/HandbookApp.vue'
 import { DICE_PHASES, IN_TURN_PHASES, RESOLVING_PHASES } from './game/turnSteps'
+import { BOARD_MODE } from './composables/useBattleState'
 import GlobalTopBar from './components/GlobalTopBar.vue'
 import MusicPlayer from './components/MusicPlayer.vue'
 import { showMusicPlayer } from './data/musicPlayerUi'
@@ -50,6 +52,7 @@ import ModeSelect from './components/ModeSelect.vue'
 import SoloApp from './components/solo/SoloApp.vue'
 import HpCounterApp from './components/hp/HpCounterApp.vue'
 import DiceBuilderApp from './components/dice/DiceBuilderApp.vue'
+import Battle3DPreviewApp from './components/battle3d/Battle3DPreviewApp.vue'
 import StoreInfoApp from './components/StoreInfoApp.vue'
 import ThemeCardApp from './components/ThemeCardApp.vue'
 import ProductInfoApp from './components/ProductInfoApp.vue'
@@ -64,7 +67,7 @@ const PriceLogApp = defineAsyncComponent(() => import('./components/pricelog/Pri
 
 const { t } = useI18n()
 const characterData = useCharacterData()
-const battle = useBattleState(characterData.moves)
+const battle = useBattleState(characterData.moves, characterData.characters)
 const online = useOnlineRoom(battle)
 provide('battle', online.battle)
 provide('characterData', characterData)
@@ -89,6 +92,9 @@ const modeRequest = ref(null)
 
 function openMode(key, request = null) {
   modeRequest.value = request
+  // 每次從首頁進對戰都重問一次骰子模式。連線對戰是在這個畫面裡開房的，開了房會自己
+  // 定成虛擬骰（見 useOnlineRoom），所以清掉不會擋到連線那條路。
+  if (key === 'duel') battle.setDiceMode(null)
   mode.value = key
 }
 
@@ -169,6 +175,23 @@ function closeSplash(id) {
 useStageLayout()
 
 const inBattleBoard = computed(() => IN_TURN_PHASES.includes(state.phase))
+// 3D 對戰桌接管畫面的時機：回合已經開始、而且玩家選的是 3D 版面。
+// 選角、抽先攻、結算與勝利那幾個畫面仍然走原本那一套 —— 它們跟桌子無關。
+const use3dBoard = computed(() =>
+  state.boardMode === BOARD_MODE.table3d && inBattleBoard.value)
+
+// 桌面要重建的時機，當 :key 用。
+//
+// 換手 —— 同機對戰兩個人輪流拿同一支手機，正在操作的人必須在自己面前看到自己的牌，
+//         不然他要隔著桌子讀對面的字。連線對戰 myKey 不會變，所以不會因為換手重建。
+// 進化 —— 手牌整組換成下一階的四張，角色、血量上限也跟著變。
+//
+// 兩種都是整桌重建（實測約 0.2 秒）而不是逐項更新：牽涉到手牌、角色、立牌、骰子、
+// 血條五樣東西，逐一改比整個重建更容易漏掉其中一樣，而這兩個時刻本來就是停頓點。
+const boardSeat = computed(() => {
+  const seat = online.myKey.value || state.turnPlayer
+  return `${seat}:${state.players[seat]?.stageIndex || 0}`
+})
 
 // Each side has their own modal slot (state.modals.A / .B) so opening one never closes the
 // other's — this picks out whichever slot this client should actually render: your own seat
@@ -207,8 +230,10 @@ onBeforeUnmount(uninstallButtonSfx)
            例外，所以判斷寫在這裡，不是寫進 GlobalTopBar 讓它去猜哪些模式該躲。 -->
       <GlobalTopBar v-if="mode !== 'hpCounter'" />
       <MusicPlayer v-if="showMusicPlayer" />
+      <!-- 3D 對戰桌自己畫了一顆返回鍵（它要讓開上緣那條 banner，位置只有它知道），
+           所以這一顆在那個模式下不出場 —— 兩顆疊在同一個角落只會讓人不知道按哪個。 -->
       <button
-        v-if="canExitToHome"
+        v-if="canExitToHome && !use3dBoard"
         class="home-exit-btn"
         :aria-label="t('app.backToHome')"
         @click="showExitConfirm = true"
@@ -244,18 +269,30 @@ onBeforeUnmount(uninstallButtonSfx)
              the previous arrangement gave the stepper no share at all and simply laid it on
              top, so the moment its contents wrapped it grew upward across the board. -->
         <div class="duel-content">
-        <SelectBoard v-if="state.phase === 'select'" />
+        <!-- 骰子模式沒決定之前不給進選角：虛擬骰要配骰，配骰是選角流程的一部分，選到
+             一半才改模式等於把前面做的事作廢。連線對戰一進房就定成虛擬骰，不會停在這裡。 -->
+        <DiceModePicker v-if="state.phase === 'select' && !state.diceMode" />
+        <SelectBoard v-else-if="state.phase === 'select'" />
         <FirstPickWheel v-else-if="state.phase === 'drawingFirst'" :winner-key="state.pendingFirstPick" />
+        <!-- 3D 對戰桌自己畫出招與擲骰（它跟 2D 版面共用 useDiceTurn 那份規則），
+             所以那兩個 overlay 在 3D 模式下不出場，否則會蓋在桌子上。 -->
+        <!-- 桌子自己那顆返回鍵走跟 2D 一樣的路：先問再離開。對戰中按到它等於放棄
+             這一局，而它就在螢幕邊緣，玩的時候很容易誤觸。 -->
+        <Battle3DPreviewApp v-else-if="use3dBoard" :key="boardSeat" live @back="showExitConfirm = true" />
         <Board v-else :turn-mode="inBattleBoard" />
 
-        <MoveSelectPanel v-if="state.phase === 'moveSelect'" />
-        <DiceOverlay v-if="DICE_PHASES.includes(state.phase)" />
+        <MoveSelectPanel v-if="state.phase === 'moveSelect' && !use3dBoard" />
+        <DiceOverlay v-if="DICE_PHASES.includes(state.phase) && !use3dBoard" />
         <MoveSelectPanel
-          v-if="RESOLVING_PHASES.includes(state.phase)"
+          v-if="RESOLVING_PHASES.includes(state.phase) && !use3dBoard"
           resolve-phase
         />
         <EffectPromptOverlay v-if="state.phase === 'effectPrompt'" />
-        <ExtraRollOverlay v-if="state.phase === 'charaThrowTask' || state.phase === 'energyThrowTask'" />
+        <!-- 3D 模式下角色骰的補擲由桌子自己接（用桌上那顆去擲），所以這一層只留給
+             能量骰的補擲 —— 那幾顆擲的是對手配的骰子，桌上沒有現成的可以用。 -->
+        <ExtraRollOverlay
+          v-if="state.phase === 'energyThrowTask' || (state.phase === 'charaThrowTask' && !use3dBoard)"
+        />
         <TurnResultOverlay v-if="state.phase === 'turnResultConfirm'" />
         <WinScreen v-if="state.phase === 'win'" />
         <Modal v-if="activeModalKey" :player-key="activeModalKey" />
@@ -265,6 +302,8 @@ onBeforeUnmount(uninstallButtonSfx)
       </template>
 
       <DiceBuilderApp v-else-if="mode === 'diceBuilder'" :open-odds="modeRequest" @back="leaveMode()" />
+
+      <Battle3DPreviewApp v-else-if="mode === 'battle3d'" @back="leaveMode()" />
 
       <HpCounterApp v-else-if="mode === 'hpCounter'" @back="leaveMode()" />
 

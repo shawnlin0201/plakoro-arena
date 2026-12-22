@@ -16,9 +16,11 @@ export const ADMIN_PLAYER_CODE = 'P000000'
 // decides whether the checkbox exists at all. Everyone else never learns it's there.
 export const isAdminAccount = computed(() => currentIdentity.value.code === ADMIN_PLAYER_CODE)
 
-// Off on every page load, deliberately. Being the organiser is permanent; wanting the admin
-// cards in the menu is not, and most of the time they're just clutter over the actual game.
-const enabled = ref(false)
+// On by default. Only the organiser's own account can turn it on at all (see isAdminMode
+// below), and that account is on the admin screens most of the time — starting it off meant
+// ticking the same box after every reload. The checkbox in the profile screen still turns it
+// off for a session, for looking at the menu the way a player sees it.
+const enabled = ref(true)
 
 export const isAdminMode = computed(() => isAdminAccount.value && enabled.value)
 

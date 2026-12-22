@@ -68,16 +68,34 @@
     },
     "empty": "沒有可選擇的寶可夢，請確認資料庫中已登錄角色資料。",
     "weaknessShort": "弱點",
-    "comingSoon": "即將推出"
+    "comingSoon": "即將推出",
+    "evolveOnly": "靠進化登場"
+  },
+  "diceMode": {
+    "title": "這場要用哪種骰子？",
+    "physical": {
+      "name": "實體骰",
+      "desc": "用你們自己的骰子丟在桌上。app 不擲骰，擲完由你在畫面上點這一擲算什麼。"
+    },
+    "virtual": {
+      "name": "虛擬骰",
+      "desc": "app 擲骰。兩個人要各自先配好自己那三顆的骰面，成功或失敗由 app 判定。"
+    }
   },
   "energyDice": {
     "title": "設定你的能量骰",
     "hint": "點任一面調整能量，整場對戰都會用這 3 顆骰子擲骰。",
-    "confirm": "完成設定"
+    "confirm": "完成設定",
+    "afterEvolve": "進化{n}後",
+    "swapTitle": "變幻斬：換裝晶片",
+    "swapHint": "選一顆能量骰，想換幾片晶片就換幾片。凸面與凹面是蓋子，不能換。",
+    "swapChosen": "選這顆"
   },
   "moveSelect": {
     "title": "為{name}選擇4個招式",
     "confirm": "以所選招式確定",
+    "evolveStage": "進化後要用的四招",
+    "evolveNext": "接著選進化後的招式",
     "opponentThinking": "對方選擇招式中…",
     "notice": {
       "rerollCharaSelf": "「{from}」：這回合你的角色骰可以重擲 {n} 次。",
@@ -108,7 +126,10 @@
     "rerollWaiting": "等待對手選擇要重擲的骰子…",
     "rerollThrowTitle": "對手指定你重擲這 {n} 顆能量骰",
     "dropPickTitle": "這回合少擲 {n} 顆，選擇不擲哪幾顆",
-    "dropMark": "不擲"
+    "dropMark": "不擲",
+    "evolveAsk": "進化骰出了哪一面？",
+    "evolveHit": "進化成功",
+    "evolveMiss": "進化失敗"
   },
   "effectPrompt": {
     "diceRollLabel": "{n}個",
@@ -132,7 +153,8 @@
     "charaDiceStepTitle": "第 {index} / {total} 次擲角色骰",
     "charaDiceStepOpen": "第 {index} 次擲角色骰（失手為止）",
     "charaDiceStepHint": "擲到 ",
-    "charaDiceStepHits": " 算成功　目前 {hits} 次"
+    "charaDiceStepHits": " 算成功　目前 {hits} 次",
+    "swapChipTitle": "對手正在更換晶片"
   },
   "turnResult": {
     "title": "本回合結果",
@@ -184,7 +206,8 @@
     "hpCounter": "血量計算器",
     "shareTool": "分享工具",
     "shareCopied": "已複製",
-    "shareFailed": "複製失敗"
+    "shareFailed": "複製失敗",
+    "battle3d": "3D 戰鬥桌（原型）"
   },
   "admin": {
     "switchTitle": "帳號管理",
@@ -1289,7 +1312,9 @@
     "はがね": "鋼",
     "あく": "惡",
     "ひこう": "飛",
-    "かみなり": "雷"
+    "かみなり": "雷",
+    "ドラゴン": "龍",
+    "進化": "進化"
   },
   "lobby": {
     "title": "線上大廳",
@@ -1333,5 +1358,15 @@
     "down": "失去戰鬥能力",
     "single": "單",
     "dual": "雙"
+  },
+  "battle3d": {
+    "slotMine": "放招式",
+    "slotFoe": "對手",
+    "success": "出招成功（無加成）",
+    "fail": "出招失敗",
+    "shortage": "能量不夠，付不出這一招的費用",
+    "guestTrainer": "訪客",
+    "topDown": "俯視檢視",
+    "foeHand": "查看對方招式"
   }
 }

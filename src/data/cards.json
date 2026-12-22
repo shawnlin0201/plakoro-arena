@@ -5072,7 +5072,7 @@
       "chara_die1": "立,上,左,右",
       "chara_effect1": "次の相手の番、相手の振るエネコロを2個少なくする。",
       "chara_effect_type1": "MOD_DICE_ENEMY",
-      "chara_effect_value1": 2,
+      "chara_effect_value1": -2,
       "chara_die2": null,
       "chara_effect2": null,
       "chara_effect_type2": null,
@@ -5703,7 +5703,6 @@
       "chara_effect3": null,
       "chara_effect_type3": null,
       "chara_effect_value3": 0,
-      "battle_ready": false,
       "evolves_into": "ESC01-002"
     },
     {
@@ -5728,7 +5727,6 @@
       "chara_effect3": null,
       "chara_effect_type3": null,
       "chara_effect_value3": 0,
-      "battle_ready": false,
       "evolves_into": "ESC01-003"
     },
     {
@@ -5753,7 +5751,6 @@
       "chara_effect3": null,
       "chara_effect_type3": null,
       "chara_effect_value3": 0,
-      "battle_ready": false,
       "evolves_into": "ESC02-002"
     },
     {
@@ -5778,7 +5775,6 @@
       "chara_effect3": null,
       "chara_effect_type3": null,
       "chara_effect_value3": 0,
-      "battle_ready": false,
       "evolves_into": "ESC02-003"
     },
     {
@@ -5803,7 +5799,6 @@
       "chara_effect3": null,
       "chara_effect_type3": null,
       "chara_effect_value3": 0,
-      "battle_ready": false,
       "evolves_into": "ESC03-002"
     },
     {
@@ -5828,7 +5823,6 @@
       "chara_effect3": null,
       "chara_effect_type3": null,
       "chara_effect_value3": 0,
-      "battle_ready": false,
       "evolves_into": "ESC03-003"
     }
   ]

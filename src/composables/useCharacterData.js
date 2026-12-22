@@ -2,6 +2,7 @@ import { ref, computed } from 'vue'
 import { preloadEssentialImages, preloadCharacterImages } from '../data/imagePreload'
 import { i18n } from '../i18n'
 import { asset } from '../data/assetPath'
+import { isEvolvedOnly } from '../game/evolution'
 import cards from '../data/cards.json'
 import { reportEffectCoverage } from '../game/effectCoverage'
 import translationsEn from '../data/translations/en.json'
@@ -107,6 +108,9 @@ wazaRaw.forEach(w => {
     // 為了進化セット 的「進化チャンス！」而存在 —— 它要第三顆骰與中途換角色，引擎都
     // 還沒有。卡照樣進資料、查得到、翻譯也有，只是選招畫面不列它。
     battleReady: w.battle_ready !== false,
+    // 「進化チャンス！」擲成功之後要變成哪一隻（角色 id）。只有進化卡有這一欄。
+    // 下面的 EVOLUTION_TARGETS 也是讀它 —— 進化鏈只記在這裡一個地方。
+    evolvesInto: w.evolves_into || null,
     chara
   }
 })
@@ -141,7 +145,9 @@ const CHARACTERS_BASE = charaRaw.map(c => {
     // Only the two battle pickers read it. Everything else — the odds sheet, the tier maker,
     // the type chart — shows the full roster on purpose: a card you cannot play yet is still
     // a card people want to look up.
-    battleReady: c.battle_ready !== false
+    battleReady: c.battle_ready !== false,
+    // 進化後的型態。選角畫面不讓人直接選，但其他畫面照列 —— 它仍然是一張大家要查的卡。
+    evolvedOnly: isEvolvedOnly(cleanKey(c.id))
   }
 })
 

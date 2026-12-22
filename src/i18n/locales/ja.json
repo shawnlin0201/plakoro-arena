@@ -68,16 +68,34 @@
     },
     "empty": "選択できるポケモンがありません。データベースにキャラクターが登録されているかご確認ください。",
     "weaknessShort": "弱点",
-    "comingSoon": "近日公開"
+    "comingSoon": "近日公開",
+    "evolveOnly": "進化で登場"
+  },
+  "diceMode": {
+    "title": "この対戦で使うサイコロは？",
+    "physical": {
+      "name": "実物のサイコロ",
+      "desc": "自分たちのサイコロを机で振ります。アプリは振らず、出目の結果を画面で選びます。"
+    },
+    "virtual": {
+      "name": "バーチャルサイコロ",
+      "desc": "アプリが振ります。二人ともエネコロ3個の面を先に組んでおき、成功・失敗はアプリが判定します。"
+    }
   },
   "energyDice": {
     "title": "エネコロを設定しよう",
     "hint": "面をタップしてエネルギーを変更。この3個を対戦中ずっと使います。",
-    "confirm": "設定完了"
+    "confirm": "設定完了",
+    "afterEvolve": "進化{n}後",
+    "swapTitle": "へんげぎり：チップつけ替え",
+    "swapHint": "エネコロを1個選び、カスタムチップを好きなだけつけ替える。凸面と凹面は半骰なので替えられない。",
+    "swapChosen": "この1個"
   },
   "moveSelect": {
     "title": "{name} のワザを4つ選択",
     "confirm": "選択したワザで確定",
+    "evolveStage": "進化後に使うワザ4つ",
+    "evolveNext": "続けて進化後のワザを選ぶ",
     "opponentThinking": "相手がワザを選択中…",
     "notice": {
       "rerollCharaSelf": "「{from}」：この番、キャラコロを {n} 回振りなおせる。",
@@ -108,7 +126,10 @@
     "rerollWaiting": "相手が振りなおすエネコロを選んでいます…",
     "rerollThrowTitle": "相手に指定された {n} 個のエネコロを振りなおす",
     "dropPickTitle": "この番は {n} 個少ない — 振らないエネコロを選ぶ",
-    "dropMark": "振らない"
+    "dropMark": "振らない",
+    "evolveAsk": "進化サイコロの出目は？",
+    "evolveHit": "進化成功",
+    "evolveMiss": "進化失敗"
   },
   "effectPrompt": {
     "diceRollLabel": "{n}個",
@@ -132,7 +153,8 @@
     "charaDiceStepTitle": "キャラコロ {total} 回中 {index} 回目",
     "charaDiceStepOpen": "キャラコロ {index} 回目（失敗するまで）",
     "charaDiceStepHint": "成功は ",
-    "charaDiceStepHits": "　ここまで {hits} 回"
+    "charaDiceStepHits": "　ここまで {hits} 回",
+    "swapChipTitle": "相手がチップをつけ替えています"
   },
   "turnResult": {
     "title": "このターンの結果",
@@ -184,7 +206,8 @@
     "hpCounter": "HPカウンター",
     "shareTool": "シェア",
     "shareCopied": "コピーしました",
-    "shareFailed": "コピー失敗"
+    "shareFailed": "コピー失敗",
+    "battle3d": "3Dバトル卓（プロトタイプ）"
   },
   "admin": {
     "switchTitle": "アカウント管理",
@@ -1290,7 +1313,9 @@
     "はがね": "鋼",
     "あく": "悪",
     "ひこう": "飛",
-    "かみなり": "雷"
+    "かみなり": "雷",
+    "ドラゴン": "龍",
+    "進化": "進化"
   },
   "lobby": {
     "title": "オンラインロビー",
@@ -1334,5 +1359,15 @@
     "down": "ひんし",
     "single": "単",
     "dual": "双"
+  },
+  "battle3d": {
+    "slotMine": "ワザを置く",
+    "slotFoe": "相手",
+    "success": "ワザ成功（追加なし）",
+    "fail": "ワザ失敗",
+    "shortage": "エネルギーが足りず、このワザは出せない",
+    "guestTrainer": "ゲスト",
+    "topDown": "真上から見る",
+    "foeHand": "相手のワザを見る"
   }
 }

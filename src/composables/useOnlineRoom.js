@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { joinRoom } from 'trystero/nostr'
-import { setOnlineMode } from './useBattleState'
+import { DICE_MODE, setOnlineMode } from './useBattleState'
 
 // Spike: proves out host-authoritative sync for duel mode over trystero (WebRTC, Nostr
 // signaling — no server to run, fits the GitHub Pages static deploy). Not wired into any
@@ -91,6 +91,9 @@ export function useOnlineRoom(battle) {
   function host() {
     leave()
     role.value = 'host'
+    // 連線對戰只有虛擬骰 —— 兩個人不在同一張桌子旁邊，沒有一顆真骰子是兩邊都看得到的。
+    // 同機對戰才會問，見 useBattleState 的 diceMode。
+    battle.setDiceMode(DICE_MODE.virtual)
     setOnlineMode(true)
     roomCode.value = randomRoomCode()
     setupRoom(roomCode.value)
@@ -117,6 +120,9 @@ export function useOnlineRoom(battle) {
   function join(code) {
     leave()
     role.value = 'guest'
+    // 連線對戰只有虛擬骰 —— 兩個人不在同一張桌子旁邊，沒有一顆真骰子是兩邊都看得到的。
+    // 同機對戰才會問，見 useBattleState 的 diceMode。
+    battle.setDiceMode(DICE_MODE.virtual)
     setOnlineMode(true)
     roomCode.value = code.trim().toUpperCase()
     setupRoom(roomCode.value)

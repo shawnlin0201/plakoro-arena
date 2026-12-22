@@ -68,16 +68,34 @@
     },
     "empty": "No Pokémon available to choose. Please check that characters are registered in the database.",
     "weaknessShort": "Weak",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "evolveOnly": "Evolve to get"
+  },
+  "diceMode": {
+    "title": "Which dice for this match?",
+    "physical": {
+      "name": "Real dice",
+      "desc": "Roll your own dice on the table. The app doesn't roll; you tap what the roll achieved."
+    },
+    "virtual": {
+      "name": "Virtual dice",
+      "desc": "The app rolls. Both players build their three energy dice first, and the app judges success or failure."
+    }
   },
   "energyDice": {
     "title": "Set up your energy dice",
     "hint": "Tap any face to change its energy — these 3 dice get thrown for the whole match.",
-    "confirm": "Done"
+    "confirm": "Done",
+    "afterEvolve": "After evo {n}",
+    "swapTitle": "Shift Slash: swap chips",
+    "swapHint": "Pick one energy die and swap as many of its chips as you like. The convex and concave faces are caps, not chips.",
+    "swapChosen": "Chosen"
   },
   "moveSelect": {
     "title": "Choose 4 moves for {name}",
     "confirm": "Confirm selected moves",
+    "evolveStage": "Four moves for the evolved form",
+    "evolveNext": "Next: moves after evolving",
     "opponentThinking": "Opponent is choosing a move…",
     "notice": {
       "rerollCharaSelf": "{from}: you may reroll your character die {n} time(s) this turn.",
@@ -108,7 +126,10 @@
     "rerollWaiting": "Waiting for your opponent to choose…",
     "rerollThrowTitle": "Your opponent made you reroll these {n} energy dice",
     "dropPickTitle": "Throw {n} fewer this turn — choose which to leave out",
-    "dropMark": "out"
+    "dropMark": "out",
+    "evolveAsk": "What did the evolution die show?",
+    "evolveHit": "Evolved",
+    "evolveMiss": "No evolution"
   },
   "effectPrompt": {
     "diceRollLabel": "{n}",
@@ -132,7 +153,8 @@
     "charaDiceStepTitle": "Character die, throw {index} of {total}",
     "charaDiceStepOpen": "Character die, throw {index} — keep going until it misses",
     "charaDiceStepHint": "Counts as a hit on ",
-    "charaDiceStepHits": " — {hits} so far"
+    "charaDiceStepHits": " — {hits} so far",
+    "swapChipTitle": "Opponent is swapping chips"
   },
   "turnResult": {
     "title": "Turn Result",
@@ -184,7 +206,8 @@
     "hpCounter": "HP Counter",
     "shareTool": "Share",
     "shareCopied": "Copied",
-    "shareFailed": "Couldn't copy"
+    "shareFailed": "Couldn't copy",
+    "battle3d": "3D Battle Table (prototype)"
   },
   "admin": {
     "switchTitle": "Account Admin",
@@ -1290,7 +1313,9 @@
     "はがね": "ST",
     "あく": "DK",
     "ひこう": "FL",
-    "かみなり": "EL"
+    "かみなり": "EL",
+    "ドラゴン": "DR",
+    "進化": "EV"
   },
   "lobby": {
     "title": "Online Lobby",
@@ -1334,5 +1359,15 @@
     "down": "KNOCKED OUT",
     "single": "1P",
     "dual": "2P"
+  },
+  "battle3d": {
+    "slotMine": "Play a move",
+    "slotFoe": "Opponent",
+    "success": "Move succeeds (no bonus)",
+    "fail": "Move fails",
+    "shortage": "Not enough energy to pay this move's cost",
+    "guestTrainer": "Guest",
+    "topDown": "Top-down view",
+    "foeHand": "Opponent's moves"
   }
 }

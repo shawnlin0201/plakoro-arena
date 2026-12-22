@@ -14,8 +14,16 @@ const { characters, characterGroups } = inject('characterData')
 const { t } = useI18n()
 
 // Unreleased cards are pickable once the version-number egg is on (data/betaMode.js).
+//
+// 進化後的型態（リザード、リザードン…）永遠不給選，beta 也不例外 —— 它們不是「還沒
+// 開放」，而是規則上就只能從前一階進化過去。開了 beta 就能直接選的話，等於繞過規則。
 function playable(c) {
-  return c.battleReady || isBeta.value
+  return !c.evolvedOnly && (c.battleReady || isBeta.value)
+}
+
+// 不能選的兩種原因要分開講：一個是等上線，一個是去帶「進化チャンス！」。
+function lockLabel(c) {
+  return c.evolvedOnly ? 'charSelect.evolveOnly' : 'charSelect.comingSoon'
 }
 
 function pick(c) {
@@ -45,7 +53,7 @@ function pick(c) {
           :class="{ 'coming-soon': !playable(c) }"
           @click="pick(c)"
         >
-          <div v-if="!playable(c)" class="pick-soon">{{ t('charSelect.comingSoon') }}</div>
+          <div v-if="!playable(c)" class="pick-soon">{{ t(lockLabel(c)) }}</div>
           <div class="pick-top" :style="{ background: typeBgColor(c.type) }">
             <div class="pick-type-icon"><img :src="asset(`image/ICON/${c.type}.png`)" class="img-icon" :alt="c.type"></div>
             <div class="ic"><img :src="c.imageUrl || asset(`image/CHARA/${c.name}.png`)" class="img-icon" :alt="c.name"></div>

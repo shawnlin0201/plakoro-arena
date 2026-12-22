@@ -1,41 +1,31 @@
 <script setup>
-import { modOf, modSum, STEP } from '../game/turnMods'
-import { computed, defineAsyncComponent, inject, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { typeBgColor } from '../data/constants'
-import { isCharaColorConditionMet } from '../game/damage'
-import { charaDiceOrientationAllowed } from '../game/effectQueue'
+import { useDiceTurn } from '../composables/useDiceTurn'
 import { FACE_KEYS, faceTypes } from '../game/diceParts'
 import { canPayCost } from '../game/energyPayment'
 import { asset } from '../data/assetPath'
 import ChipIcon from './dice/ChipIcon.vue'
+import EvolveFaceIcon from './EvolveFaceIcon.vue'
 
 // Same treatment as the price-log chart and the 3D dice tray elsewhere: Three.js/cannon-es
 // only get downloaded when a turn actually needs the character-die throw (online mode).
 const DiceRoll3DCanvas = defineAsyncComponent(() => import('./dice/DiceRoll3DCanvas.vue'))
 
-const battle = inject('battle')
-const online = inject('online')
-const { moves } = inject('characterData')
-const { t } = useI18n()
-const state = battle.state
+// 這一回合的擲骰規則（擲幾顆、哪幾列選得了、誰判成功失敗）全部來自 useDiceTurn ——
+// 3D 對戰桌用的是同一份。規則在兩個畫面各算一次的話，遲早會變成「某張卡的某個效果
+// 在其中一邊沒生效」。
+const {
+  battle, online, state, t,
+  mv, p, opp, dmgInfo, isFirstTurn, isMyTurn, appRollsDice,
+  withEvolveDie, evolveFace, evolveAnswered, evolveLabel, canReportEvolve, reportEvolve,
+  energyCount, hasChara, configuredCount, availableDice, mustDrop, dropped, choosingDice, toggleDropped,
+  resetDropped, diceForThrow, rerollsLeft, canReroll,
+  canSucceed, canFail, charaAvailable, successOnlyDisabled, charaHighlighted,
+  pickSuccessOnly, pickChara, pickFail, goBack
+} = useDiceTurn()
 
-const mv = computed(() => moves.value[state.selectedMove])
-const p = computed(() => state.players[state.turnPlayer])
-const opp = computed(() => state.players[battle.opponentKey(state.turnPlayer)])
-const dmgInfo = computed(() => battle.computeDisplayDamage(mv.value, p.value, opp.value))
-const isFirstTurn = computed(() => state.turnCount === 0)
-const energyCount = computed(() => Math.max(0, (isFirstTurn.value ? 2 : 3) + modSum(p.value, STEP.DICE_ROLL, 'diceCount')))
-const hasChara = computed(() => mv.value.chara && mv.value.chara.length > 0 && !modOf(p.value, STEP.DICE_ROLL, 'charaDieBlocked'))
-
-// Online only: whoever's turn it is throws their own configured energy dice (see
-// EnergyDiceModal.vue) plus the (real, fixed 6-face) character die together in 3D. Both the
-// character-die face and whether the roll actually pays this move's cost are real physics
-// results now, not self-reported — see onDiceRolled(). The opponent never runs their own
-// physics: once state.diceTransforms syncs, their canvas replays the exact same final dice
-// pose (see playOpponentReplay()), so both screens show the identical result.
-const isMyTurn = computed(() => !online.myKey.value || online.myKey.value === state.turnPlayer)
-const needsThrow = computed(() => !!online.role.value && !state.charaDieFace)
+const needsThrow = computed(() => appRollsDice.value && !state.charaDieFace)
 const rolling = ref(false)
 const diceCanvasRef = ref(null)
 const oppDiceCanvasRef = ref(null)
@@ -46,7 +36,7 @@ const oppDiceCanvasRef = ref(null)
 // Purely a pacing gate, so it doesn't need to sync — the opponent already has their own separate
 // "對方判定招式中/已擲出" status text for the same wait.
 const resultAcked = ref(false)
-const awaitingAck = computed(() => !!online.role.value && !!state.charaDieFace && !resultAcked.value)
+const awaitingAck = computed(() => appRollsDice.value && !!state.charaDieFace && !resultAcked.value)
 
 // Rerolls granted by チャンスタックル / ラッキーパンチ on a previous turn.
 //
@@ -55,20 +45,10 @@ const awaitingAck = computed(() => !!online.role.value && !!state.charaDieFace &
 // that throws it again — a notice there would be telling the player to do something they have
 // no way to do.
 //
-// Counted down locally and not synced: the opponent's replay follows state.diceTransforms,
-// which a reroll overwrites like any other throw, so they see the final dice either way.
-const rerollsLeft = ref(0)
-// Declared before the watcher below, which clears it: `immediate: true` runs during setup, so
-// a `const` further down would still be in its temporal dead zone.
+// 重擲進行中（次數本身在 useDiceTurn）。宣告在下面那個 watcher 之前：immediate: true
+// 會在 setup 當下就跑，宣告在後面的 const 還在 TDZ 裡。
 const rerollingChara = ref(false)
-watch(() => state.phase, phase => {
-  if (phase !== 'diceRoll') return
-  const granted = modOf(p.value, STEP.DICE_ROLL, 'rerollCharaDie')
-  rerollsLeft.value = granted ? granted.n : 0
-  rerollingChara.value = false
-}, { immediate: true })
-
-const canReroll = computed(() => !!online.role.value && !!state.charaDieFace && rerollsLeft.value > 0)
+watch(() => state.phase, phase => { if (phase === 'diceRoll') rerollingChara.value = false }, { immediate: true })
 
 // The CHARACTER die only. The card grants another throw of that one die, not of the whole
 // handful — the energy that was rolled stays rolled, and with it whether the move can be paid
@@ -96,37 +76,17 @@ function waitForCanvas(canvasRef) {
 
 // Which of the mover's configured energy dice get thrown this turn.
 //
-// Normally all of them (cycling if the count exceeds the three configured). When an effect has
-// taken dice away, the player says which ones to leave out — their three dice are usually
-// built differently, so "lose one" is a real decision and taking the first N made it for them.
-const dropped = ref([])
-watch(() => state.phase, phase => { if (phase === 'diceRoll') dropped.value = [] })
-
-const configuredCount = computed(() => (p.value.energyDice || []).length || 3)
-// How many have to sit out. Only ever positive when diceMod is negative.
-const mustDrop = computed(() => Math.max(0, configuredCount.value - energyCount.value))
-const choosingDice = computed(() => mustDrop.value > 0 && dropped.value.length < mustDrop.value)
-
-function toggleDropped(i) {
-  const at = dropped.value.indexOf(i)
-  if (at >= 0) dropped.value.splice(at, 1)
-  else if (dropped.value.length < mustDrop.value) dropped.value.push(i)
-}
-
-function diceForThrow(energyDiceConfig) {
-  const kept = energyDiceConfig
-    .map((die, i) => ({ die, i }))
-    .filter(({ i }) => !dropped.value.includes(i))
-  if (!kept.length) return []
-  return Array.from({ length: energyCount.value }, (_, i) => kept[i % kept.length].die)
-}
+// 擲到一半被效果拿走骰子時，由玩家說哪幾顆不擲 —— 進新的一擲就重置。
+watch(() => state.phase, phase => { if (phase === 'diceRoll') resetDropped() })
 
 async function buildThrowFaces(energyDiceConfig) {
-  const { buildCharaDieFaces, buildEnergyDieFaces } = await import('../game/diceTextures')
+  const { buildCharaDieFaces, buildEnergyDieFaces, buildEvolveDieFaces } = await import('../game/diceTextures')
   const rollDice = diceForThrow(energyDiceConfig)
   const energyFaces = await Promise.all(rollDice.map(buildEnergyDieFaces))
   const charaFaces = await buildCharaDieFaces()
-  return { rollDice, faces: [...energyFaces, charaFaces] }
+  const faces = [...energyFaces, charaFaces]
+  if (withEvolveDie.value) faces.push(await buildEvolveDieFaces())
+  return { rollDice, faces }
 }
 
 let lastRollDice = []
@@ -142,7 +102,7 @@ async function throwDice() {
   rerollingChara.value = false
   rolling.value = true
   try {
-    const { rollDice, faces } = await buildThrowFaces(p.value.energyDice)
+    const { rollDice, faces } = await buildThrowFaces(availableDice.value)
     lastRollDice = rollDice
     await diceCanvasRef.value.setDice(faces)
   } finally {
@@ -154,19 +114,22 @@ function onDiceRolled(results, transforms) {
   // An energy reroll throws a subset with no character die in it, so none of the reading
   // below applies — the watcher that started it splices the result back in itself.
   if (rerollingEnergy.value) return
-  const charaFace = results[results.length - 1]
+  // 進化骰排在最後，所以角色骰的位置要跟著讓一格。
+  const evolveFace = withEvolveDie.value ? results[results.length - 1] : null
+  const charaFace = results[results.length - (withEvolveDie.value ? 2 : 1)]
   // A reroll threw one die, so there is no energy in `results` to read — and none to re-read:
   // keep what the original throw produced, including its cost verdict.
   if (rerollingChara.value) {
     rerollingChara.value = false
-    battle.setDiceRollResult(charaFace, state.energyRolledTypes, state.energySuccess, transforms)
+    // 重擲的是角色骰，進化骰留在桌上不動 —— 沿用這一回合已經擲出的那一面。
+    battle.setDiceRollResult(charaFace, state.energyRolledTypes, state.energySuccess, transforms, null, state.evolveDieFace)
     return
   }
-  const energyResults = results.slice(0, -1)
+  const energyResults = results.slice(0, withEvolveDie.value ? -2 : -1)
   const perDie = energyResults.map((faceKey, i) => faceTypes(lastRollDice[i], faceKey))
   const rolledTypes = perDie.flat()
   const success = canPayCost(rolledTypes, mv.value.cost)
-  battle.setDiceRollResult(charaFace, rolledTypes, success, transforms, perDie)
+  battle.setDiceRollResult(charaFace, rolledTypes, success, transforms, perDie, evolveFace)
 }
 
 // --- ほりかえす / ジュエルフラッシュ: the opponent names dice, this side rethrows them -----
@@ -239,7 +202,7 @@ async function throwRerollDice() {
     // This client threw the original roll, so it still has the die configurations. Falling
     // back to the player's configured set covers a reload mid-turn, where the textures are
     // the same anyway — the dice never change during a match.
-    const config = lastRollDice.length ? lastRollDice : diceForThrow(p.value.energyDice)
+    const config = lastRollDice.length ? lastRollDice : diceForThrow(availableDice.value)
     const subset = indices.map(i => config[i])
     const faces = await Promise.all(subset.map(buildEnergyDieFaces))
     const results = await diceCanvasRef.value.setDice(faces)
@@ -261,7 +224,7 @@ async function throwRerollDice() {
 // see the module doc comment above.
 async function playOpponentReplay(transforms) {
   await waitForCanvas(oppDiceCanvasRef)
-  const { faces } = await buildThrowFaces(p.value.energyDice)
+  const { faces } = await buildThrowFaces(availableDice.value)
   oppDiceCanvasRef.value?.replay(faces, transforms)
 }
 watch(() => state.diceTransforms, transforms => {
@@ -283,49 +246,6 @@ const successDmgClass = computed(() => {
   return m === 'weak' ? 'weak' : m === 'up' ? 'up' : m === 'down' ? 'down' : ''
 })
 
-// Online only: whether the actual rolled energy types can pay this move's cost (see
-// onDiceRolled()) — null before the throw, so these stay permissive until then (the whole
-// button row is hidden behind needsThrow at that point anyway).
-const canSucceed = computed(() => !online.role.value || state.energySuccess !== false)
-const canFail = computed(() => !online.role.value || state.energySuccess !== true)
-
-// A pinned character die (FIX_CHARADICE_*) leaves only the rows covering the pinned
-// orientations selectable, unlike charaDiceBlocked which disables the lot.
-function charaAvailable(ce) {
-  if (!hasChara.value || !charaDiceOrientationAllowed(ce.orientations, modOf(p.value, STEP.DICE_ROLL, 'fixCharaDie'))) return false
-  if (online.role.value && state.charaDieFace && !ce.orientations.includes(state.charaDieFace)) return false
-  if (!canSucceed.value) return false
-  return true
-}
-
-// Online only: disabled either because the energy roll didn't pay the cost, or because the
-// character die landed on a face matching one of this move's chara conditions — physically
-// that effect must apply, so "success with no chara bonus" stops being a real outcome this turn.
-const successOnlyDisabled = computed(() => {
-  if (!canSucceed.value) return true
-  return !!online.role.value && !!state.charaDieFace && (mv.value.chara || []).some(charaAvailable)
-})
-
-function charaHighlighted(ce) {
-  if (!charaAvailable(ce)) return false
-  return isCharaColorConditionMet(ce.type, p.value, opp.value)
-}
-
-function pickSuccessOnly() {
-  if (successOnlyDisabled.value) return
-  battle.resolveTurn({ kind: 'success', dmgInfo: dmgInfo.value })
-}
-function pickChara(ce) {
-  if (!charaAvailable(ce)) return
-  battle.resolveTurn({ kind: 'chara', ce, dmgInfo: dmgInfo.value })
-}
-function pickFail() {
-  if (!canFail.value) return
-  battle.resolveTurn({ kind: 'fail' })
-}
-function goBack() {
-  battle.backToMoveSelect()
-}
 </script>
 
 <template>
@@ -411,8 +331,10 @@ function goBack() {
       <div class="dr-roll-line">
         <template v-if="hasChara">
           <div class="dr-inline-icon big"><img :src="asset('image/ICON/キャラコロ.png')" class="img-icon" alt="キャラコロ"></div>
-          <span v-if="energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
+          <!-- 進化卡要擲的是這兩顆。沒畫出來的話，桌上只看到角色骰，人會忘記進化骰也要丟。 -->
+          <span v-if="withEvolveDie || energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
         </template>
+        <div v-if="withEvolveDie" class="dr-inline-icon big"><img :src="asset('image/ICON/進化.png')" class="img-icon" alt="進化"></div>
         <div v-if="energyCount > 0" class="dr-energy-icons one-row">
           <div v-for="(num, i) in energyIcons" :key="i" class="dr-inline-icon big"><img :src="asset(`image/ICON/エネコロ${num}.png`)" class="img-icon" alt="エネコロ"></div>
         </div>
@@ -428,7 +350,8 @@ function goBack() {
               <div class="dr-type-icon"><img :src="asset(`image/ICON/${mv.type}.png`)" class="img-icon" :alt="mv.type"></div>
               <div class="dr-chara-btn-text">{{ t('dice.successOnly') }}</div>
             </div>
-            <div class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
+            <div v-if="withEvolveDie" class="dr-evolve-outcome" :class="{ hit: evolveFace === '進化' }">{{ evolveLabel || '—' }}</div>
+            <div v-else class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
           </div>
           <div
             v-for="(ce, i) in mv.chara"
@@ -451,6 +374,7 @@ function goBack() {
               <div class="dr-opponent-result-icons">
                 <div v-for="(ty, i) in state.energyRolledTypes" :key="i" class="dr-inline-icon half"><img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty"></div>
                 <div class="dr-inline-icon half"><img :src="asset(`image/ICON/${state.charaDieFace}.png`)" class="img-icon" :alt="state.charaDieFace"></div>
+                <EvolveFaceIcon v-if="state.evolveDieFace" :face="state.evolveDieFace" />
               </div>
               <span>{{ t('dice.opponentRolled') }}</span>
             </template>
@@ -483,8 +407,10 @@ function goBack() {
         </div>
         <template v-if="hasChara">
           <div class="dr-inline-icon big"><img :src="asset('image/ICON/キャラコロ.png')" class="img-icon" alt="キャラコロ"></div>
-          <span v-if="energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
+          <!-- 進化卡要擲的是這兩顆。沒畫出來的話，桌上只看到角色骰，人會忘記進化骰也要丟。 -->
+          <span v-if="withEvolveDie || energyCount > 0" class="dr-flow-word">{{ t('common.and') }}</span>
         </template>
+        <div v-if="withEvolveDie" class="dr-inline-icon big"><img :src="asset('image/ICON/進化.png')" class="img-icon" alt="進化"></div>
         <div v-if="energyCount > 0" class="dr-energy-icons one-row">
           <div v-for="(num, i) in energyIcons" :key="i" class="dr-inline-icon big"><img :src="asset(`image/ICON/エネコロ${num}.png`)" class="img-icon" alt="エネコロ"></div>
         </div>
@@ -499,7 +425,7 @@ function goBack() {
         <div class="dr-reroll-title">{{ t('dice.dropPickTitle', { n: mustDrop }) }}</div>
         <div class="dr-reroll-dice">
           <button
-            v-for="(die, i) in (p.energyDice || [])"
+            v-for="(die, i) in availableDice"
             :key="i"
             class="dr-reroll-die"
             :class="{ on: dropped.includes(i) }"
@@ -528,6 +454,7 @@ function goBack() {
         <div class="dr-opponent-result-icons">
           <div v-for="(ty, i) in state.energyRolledTypes" :key="i" class="dr-inline-icon half"><img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty"></div>
           <div v-if="hasChara" class="dr-inline-icon half"><img :src="asset(`image/ICON/${state.charaDieFace}.png`)" class="img-icon" :alt="state.charaDieFace"></div>
+          <EvolveFaceIcon v-if="state.evolveDieFace" :face="state.evolveDieFace" />
         </div>
         <div class="dr-result-ack-label" :class="state.energySuccess ? 'succ' : 'fail'">{{ state.energySuccess ? t('common.success') : t('common.fail') }}</div>
         <!-- Offered before the confirm, because taking it means this result is being thrown
@@ -546,12 +473,27 @@ function goBack() {
       <div class="dr-success-col" :style="{ background: typeBgColor(mv.type) }">
         <div class="dr-col-header dr-header-success">{{ t('dice.moveSuccess') }} <span class="arrow">▶</span> <span class="hl">{{ t('dice.charaDiceCheck') }}</span></div>
         <div class="dr-btn-list">
+          <!-- 實體骰模式：桌上那顆進化骰 app 看不到，要玩家自己回報。角色骰是另一回事
+               （底下那幾列），所以這裡是獨立的一步，不是選項之一。 -->
+          <div v-if="canReportEvolve" class="dr-evolve-ask">
+            <div class="dr-evolve-ask-label">{{ t('dice.evolveAsk') }}</div>
+            <div class="dr-evolve-ask-btns">
+              <button
+                v-for="face in ['進化', '空白']"
+                :key="face"
+                class="dr-evolve-ask-btn"
+                :class="{ on: evolveFace === face, hit: face === '進化' }"
+                @click="reportEvolve(face)"
+              >{{ t(face === '進化' ? 'dice.evolveHit' : 'dice.evolveMiss') }}</button>
+            </div>
+          </div>
           <button class="dr-success-only-btn" :disabled="successOnlyDisabled" :class="{ 'success-disabled': successOnlyDisabled }" @click="pickSuccessOnly">
             <div class="dr-success-only-left">
               <div class="dr-type-icon"><img :src="asset(`image/ICON/${mv.type}.png`)" class="img-icon" :alt="mv.type"></div>
               <div class="dr-chara-btn-text">{{ t('dice.successOnly') }}</div>
             </div>
-            <div class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
+            <div v-if="withEvolveDie" class="dr-evolve-outcome" :class="{ hit: evolveFace === '進化' }">{{ evolveLabel || '—' }}</div>
+            <div v-else class="mc-dmg dr-success-only-dmg" :class="successDmgClass">{{ dmgInfo.display }}</div>
           </button>
           <button
             v-for="(ce, i) in mv.chara"

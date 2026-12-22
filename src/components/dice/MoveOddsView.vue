@@ -28,6 +28,18 @@ const emit = defineEmits(['back'])
 const { characters, characterGroups, moves } = inject('characterData')
 const { t, locale } = useI18n()
 
+// 查不到就退回原本的屬性名，不是把 key 印出來。
+//
+// 這裡本來是直接 t(`typeShort.${type}`)，所以表上少一個屬性就會在畫面上（還有分享出去
+// 的圖上）看到 "typeShort.ドラゴン"。龍系從來沒有能量晶片，組骰這邊碰不到它，所以那一欄
+// 漏了很久都沒人發現 —— 退路不是為了容忍漏字，是為了讓漏字不要變成分享到社群的截圖。
+// MoveCard.vue 與 dice/ChipIcon.vue 早就是這樣寫的，這裡是漏掉的第三處。
+function typeShort(type) {
+  const key = `typeShort.${type}`
+  const label = t(key)
+  return label === key ? type : label
+}
+
 const selectedCharacterId = ref(props.initialCharacterId)
 const selectedCharacter = computed(() =>
   characters.value.find(c => c.id === selectedCharacterId.value) || null
@@ -884,7 +896,7 @@ async function exportImage(onlyPicked = false) {
                 <div class="osh-tags">
                   <span class="osh-badge">
                     <img :src="asset(`image/ICON/${selectedCharacter.type}.png`)" class="osh-icon" :alt="selectedCharacter.type">
-                    <span>{{ t(`typeShort.${selectedCharacter.type}`) }}</span>
+                    <span>{{ typeShort(selectedCharacter.type) }}</span>
                   </span>
                   <!-- 弱點連加成一起印。期望效益不含弱點加成，所以圖上那串數字對上剋的
                        對手還要自己加回去 —— 不寫出來，讀圖的人沒處知道要加多少。 -->
@@ -1365,7 +1377,7 @@ async function exportImage(onlyPicked = false) {
               <div v-for="entry in row.typeOdds" :key="entry.type" class="odds-to-block">
                 <div class="odds-to-head">
                   <img :src="asset(`image/ICON/${entry.type}.png`)" class="odds-to-icon" :alt="entry.type">
-                  <span>{{ t('diceBuilder.moveOdds.typeOddsTitle', { type: t(`typeShort.${entry.type}`) }) }}</span>
+                  <span>{{ t('diceBuilder.moveOdds.typeOddsTitle', { type: typeShort(entry.type) }) }}</span>
                   <button
                     v-if="entry.perSet.some(d => d.total > 0)"
                     type="button"

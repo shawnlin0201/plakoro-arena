@@ -50,6 +50,13 @@ const MODES = [
   { key: 'hpCounter' },
   { key: 'solo' },
   { key: 'diceBuilder' },
+  // 3D 戰鬥桌的版面原型。沒接對戰狀態，點進去看到的是假資料 ——
+  // 要決定的是桌面怎麼擺、手怎麼動，不是數值對不對。
+  //
+  // `adminOnly` 而不是 `comingSoon`：場景的桌布與佈景圖放在 temp/（沒進版控），
+  // 正式站讀不到，所以這張卡現在只能給自己看。圖的授權談定、搬進 public/ 之後
+  // 改成 comingSoon 或直接拿掉這行就會公開。
+  { key: 'battle3d', adminOnly: true },
   // Hidden 2026-08-28: the market data behind it isn't maintainable by hand yet — most listing
   // sources need a login to snapshot, so the figures would go stale without anyone noticing.
   { key: 'priceLog', enabled: false },
