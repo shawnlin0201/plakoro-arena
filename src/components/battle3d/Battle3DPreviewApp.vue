@@ -165,14 +165,14 @@ const FOE_BENCH = props.live ? liveBench(topKey, false) : benchOf(['STC05-001', 
 //
 // ⚠️ 圖放在 temp/（.gitignore 第 32 行），不在專案裡 —— dev server 讀得到，正式版讀
 // 不到。要上線得先決定它放哪、授權怎麼算，不能直接丟進 public/。
-const MAT_URL = '/temp/scene/Expanded Taipei City Court Layout (taller).png'
+const MAT_URL = '/image/scene/expanded-taipei-city-court-layout-taller.webp'
 const MAT_IMG = { w: 1448, h: 1406 }
 
 // 立在桌上的佈景。跟墊子一樣放在 temp/，不在專案裡。
 // img 是圖的長寬比，拿來由高度算出寬度 —— 不手寫寬度，就不會把圖拉扁。
 const PROP_ART = {
   lamp: {
-    url: '/temp/Ornate Street Lamp with Red Banner.png',
+    url: '/image/scene/ornate-street-lamp-with-red-banner.webp',
     img: { w: 1024, h: 1536 },
     h: 2.8,
     body: 0.3,
@@ -183,7 +183,7 @@ const PROP_ART = {
     // 旗布 x 456–700、白色那段 y 671–887（原圖 1024×1536）。
     logo: { x0: 0.445, x1: 0.684, y0: 0.437, y1: 0.578 }
   },
-  bollard: { url: '/temp/Cartoon Stone Bollard with Red Band.png', img: { w: 1312, h: 1199 }, h: 0.95, body: 0.6 }
+  bollard: { url: '/image/scene/cartoon-stone-bollard-with-red-band.webp', img: { w: 1312, h: 1199 }, h: 0.95, body: 0.6 }
 }
 
 // 沿著球場白線外側擺一圈。
@@ -213,7 +213,7 @@ function propLayout(court) {
 // 1197，上下在 y = 494.5 / 1181.5，中線 838 剛好是上下的中點 —— 兩人各一半，分在短邊
 // 的中間。圖上還有一圈細的外框線（x 214.5/1231.5），那是廣場的邊，不是球場。
 //
-// 圖是在原圖上加高的（見 temp/scene/… (taller).png）：道路與路牌留在最上面，中間插了
+// 圖是在原圖上加高的（見 public/image/scene/…-taller.webp）：道路與路牌留在最上面，中間插了
 // 一段石磚地。球場的像素尺寸沒動，所以世界座標的球場大小也沒變 —— COURT.d 只跟球場
 // 的像素高度與 MAT.w 有關，跟圖多高無關。多出來的是球場上方的廣場。
 const COURT_FRAC = { x0: 0.1720, x1: 0.8267, y0: 0.3517, y1: 0.8403 }
@@ -243,44 +243,44 @@ const PROPS = propLayout(COURT)
 // 會浮在半空中、而且寬高比是連空白一起算的，會被拉扁。
 const BUILDING_ART = {
   store: {
-    url: '/temp/scene/Colorful 24H Convenience Storefront.png',
+    url: '/image/scene/colorful-24h-convenience-storefront.webp',
     img: { w: 1327, h: 1186 }, box: { x0: 0.047, y0: 0.103, x1: 0.876, y1: 0.894 }, h: 2.3
   },
   mrt: {
-    url: '/temp/scene/Taipei MRT Exit 5 Isometric Sticker.png',
+    url: '/image/scene/taipei-mrt-exit-5-isometric-sticker.webp',
     img: { w: 1312, h: 1199 }, box: { x0: 0.205, y0: 0.076, x1: 0.795, y1: 0.930 }, h: 3.5
   },
   blueHouse: {
-    url: '/temp/scene/Pixel-Art House with Blue Roof and Flower Planters.png',
+    url: '/image/scene/pixel-art-house-with-blue-roof-and-flower-planters.webp',
     img: { w: 1774, h: 887 }, box: { x0: 0.190, y0: 0.233, x1: 0.822, y1: 0.917 }, h: 1.9
   },
   gardenHouse: {
-    url: '/temp/scene/Pixel-Art House with Rooftop Garden.png',
+    url: '/image/scene/pixel-art-house-with-rooftop-garden.webp',
     img: { w: 1774, h: 887 }, box: { x0: 0.182, y0: 0.050, x1: 0.803, y1: 0.911 }, h: 2.0
   },
   temple: {
-    url: '/temp/scene/Ornate Chinese Temple with Guardian Lions.png',
+    url: '/image/scene/ornate-chinese-temple-with-guardian-lions.webp',
     img: { w: 1774, h: 887 }, box: { x0: 0.048, y0: 0.171, x1: 0.953, y1: 0.900 }, h: 2.4
   },
   // 這張的去背邊緣帶一圈光暈（alpha 0 的暖色），alphaTest 會把它切掉，所以 box 量的是
   // alpha > 0.4 的範圍，不是 alpha > 0 的 —— 用後者會多框進一圈看不見的邊，房子被拉扁。
   nightMarket: {
-    url: '/temp/scene/Shilin Night Market Entrance Stall.png',
+    url: '/image/scene/shilin-night-market-entrance-stall.webp',
     img: { w: 1536, h: 1024 }, box: { x0: 0.067, y0: 0.147, x1: 0.943, y1: 0.846 }, h: 2.3
   },
   // 廣場上的老榕樹，樹下一圈磚砌花台加一張長椅。原圖那張場地的右上角就是它。
   banyan: {
-    url: '/temp/scene/Glowing Banyan Tree with Curved Bench.png',
+    url: '/image/scene/glowing-banyan-tree-with-curved-bench.webp',
     img: { w: 1536, h: 1024 }, box: { x0: 0.087, y0: 0.011, x1: 0.936, y1: 0.946 }, h: 2.5
   },
   // 磚砌花台。矮而寬，拿來填牆腳的空檔 —— 牆與地面之間少了這一層，房子看起來像貼上去的。
   planter: {
-    url: '/temp/scene/Colorful Brick Planter with Blooming Flowers.png',
+    url: '/image/scene/colorful-brick-planter-with-blooming-flowers.webp',
     img: { w: 1774, h: 887 }, box: { x0: 0.227, y0: 0.280, x1: 0.773, y1: 0.664 }, h: 0.52
   },
   // 桌椅不是建築，高度照人的尺度抓 —— 一把陽傘大概到路燈的一半，不是一棟房子那麼高。
   foodStall: {
-    url: '/temp/scene/Night Market Food Stall with Bubble Tea Sign.png',
+    url: '/image/scene/night-market-food-stall-with-bubble-tea-sign.webp',
     img: { w: 1536, h: 1024 }, box: { x0: 0.167, y0: 0.070, x1: 0.826, y1: 0.919 }, h: 1.6
   }
 }
@@ -971,7 +971,9 @@ function init() {
   // 影子仍然要有東西接，所以墊子本身設成 receiveShadow（見下面 addFlat 的 shadow 參數）。
 
   // 場地墊。球場的線是圖上印的，不是我畫的框 —— 骰子的邊界也對齊那條線。
-  const matTex = new THREE.TextureLoader().load(MAT_URL)
+  // 經過 bundled()：低流量模式下這些是最大的一筆位元組（十二張共 1.7MB），
+  // 不接開關的話那個模式等於對這一頁沒作用。
+  const matTex = new THREE.TextureLoader().load(bundled(MAT_URL))
   matTex.colorSpace = THREE.SRGBColorSpace
   matTex.anisotropy = 8
   disposables.push(matTex)
@@ -1018,7 +1020,7 @@ function init() {
     // 但鏡像是整張貼圖一起翻 —— logo 會跟著變成反的字。所以先在 canvas 上把 logo 反著畫，
     // 網格再翻回來，logo 就是正的。旗子本身左右對稱，翻不翻都一樣。
     const lampTexture = mirrored =>
-      imageTexture(prop.img.w, prop.img.h, { art: prop.url, logo: bundled(logoUrl) }, (ctx, w, h, img) => {
+      imageTexture(prop.img.w, prop.img.h, { art: bundled(prop.url), logo: bundled(logoUrl) }, (ctx, w, h, img) => {
         ctx.clearRect(0, 0, w, h)
         if (img.art) ctx.drawImage(img.art, 0, 0, w, h)
         if (!img.logo) return
@@ -1047,7 +1049,7 @@ function init() {
       map: prop.logo
         ? lampTexture(mirrored)
         : (() => {
-          const t = new THREE.TextureLoader().load(prop.url)
+          const t = new THREE.TextureLoader().load(bundled(prop.url))
           t.colorSpace = THREE.SRGBColorSpace
           disposables.push(t)
           return t
@@ -1089,7 +1091,7 @@ function init() {
   //
   // 沒有物理實體 —— 擲骰區的牆退到它們內側（見 DICE_ZONE），骰子到不了這一圈。
   BUILDINGS.forEach(b => {
-    const tex = new THREE.TextureLoader().load(b.url)
+    const tex = new THREE.TextureLoader().load(bundled(b.url))
     tex.colorSpace = THREE.SRGBColorSpace
     // 只取圖裡有畫東西的那一塊。UV 的 y 是從下往上算，所以 offset 要用 1 - y1。
     tex.repeat.set(b.box.x1 - b.box.x0, b.box.y1 - b.box.y0)
