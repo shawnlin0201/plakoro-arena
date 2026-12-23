@@ -67,3 +67,84 @@ describe('增減能量骰的符號', () => {
     expect(bad).toEqual([])
   })
 })
+
+/*
+ * 傷害增減的符號。骰子那組（上面）是同一種錯的另一半 —— 這一半是水箭龜那條進化線
+ * 發現的：「龜殼壓制」卡面寫「受けるダメージを-30する」，資料卻填 +30。
+ *
+ * MOD_REDUCE_TAKEN 的值會原封不動變成 damageDelta，而 computeDisplayDamage 是
+ * `base += delta`，所以正值不是「減得比較少」，是實實在在把傷害加上去，畫面還會
+ * 照著 `delta > 0` 標成紅色的「增加」。一張減傷卡於是變成替對手加傷的卡。
+ *
+ * 上面那組用「少なく／多く」兩個詞當對照，這一組改用卡面自己寫的正負號：
+ * 「-30する」裡的那個減號。它比關鍵字可靠 —— 關鍵字要窮舉，正負號只有兩種。
+ */
+
+/** 值會直接變成傷害增減量的那幾種（見 effectQueue 的 damageDelta）。 */
+const DAMAGE_DELTA = /^MOD_REDUCE_TAKEN(_\d+HP_LOW|_ENE_.+)?$/
+
+/** 卡面文字裡寫明正負號、而且數字對得上的那一個。沒有就回 null。 */
+function signedInText(text, value) {
+  const n = Math.abs(Number(value))
+  if (!Number.isFinite(n) || n === 0) return null
+  const m = new RegExp(`([+-])\\s*${n}(?![0-9])`).exec(text || '')
+  return m ? (m[1] === '-' ? -1 : 1) : null
+}
+
+describe('傷害增減的符號', () => {
+  it('名冊裡真的有這類效果，不是掃了個空', () => {
+    const n = WAZA.flatMap(rowsOf).filter(r => DAMAGE_DELTA.test(r.type)).length
+    expect(n).toBeGreaterThanOrEqual(15)
+  })
+
+  it('減傷類的值一律是負的 —— 正值會變成替對手加傷', () => {
+    const bad = WAZA.flatMap(w => rowsOf(w)
+      .filter(r => DAMAGE_DELTA.test(r.type))
+      .filter(r => !(Number(r.value) < 0))
+      .map(r => `${w.id} ${w.waza_name} / ${r.where} / ${r.type} = ${r.value}`))
+    expect(bad).toEqual([])
+  })
+
+  it('每一條都在卡面寫明減多少 —— 沒寫的話沒有東西可以對照', () => {
+    const vague = WAZA.flatMap(w => rowsOf(w)
+      .filter(r => DAMAGE_DELTA.test(r.type))
+      .filter(r => signedInText(r.text, r.value) === null)
+      .map(r => `${w.id} ${w.waza_name} / ${r.where} / ${r.type} = ${r.value}`))
+    expect(vague).toEqual([])
+  })
+
+  /*
+   * 門檻不是增減量，所以不在上面那條規則裡：「受けるダメージが30以下なら」的 30 是
+   * 拿來比大小的，正值才對。單獨列出來，免得哪天有人看到它是正的就跟著把減傷也改成正的。
+   */
+  it('NULLIFY_TAKEN_LE 的值是正的 —— 它是門檻，不是增減量', () => {
+    const bad = WAZA.flatMap(w => rowsOf(w)
+      .filter(r => r.type === 'NULLIFY_TAKEN_LE')
+      .filter(r => !(Number(r.value) > 0))
+      .map(r => `${w.id} ${w.waza_name} = ${r.value}`))
+    expect(bad).toEqual([])
+  })
+})
+
+/*
+ * 通則，蓋住上面兩組點名不到的型別。
+ *
+ * 卡面只要自己寫了正負號、而且數字跟資料對得上，兩者的正負就該一致。這條規則不必
+ * 知道任何一種效果是做什麼的 —— 新效果型別進來時它自動適用，不用有人記得回來加一行。
+ */
+describe('卡面寫了正負號時，數值要跟著', () => {
+  it('對得上', () => {
+    const bad = []
+    for (const w of WAZA) {
+      for (const r of rowsOf(w)) {
+        const want = signedInText(r.text, r.value)
+        if (want === null) continue
+        const got = Number(r.value) < 0 ? -1 : 1
+        if (want !== got) {
+          bad.push(`${w.id} ${w.waza_name} / ${r.where} / ${r.type} = ${r.value}，但卡面寫 ${want < 0 ? '-' : '+'}${Math.abs(r.value)}`)
+        }
+      }
+    }
+    expect(bad).toEqual([])
+  })
+})
