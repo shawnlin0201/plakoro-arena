@@ -712,20 +712,37 @@ const queryColorless = ref(0)
 const queryCost = computed(() => queryToCost(queryCounts, queryColorless.value))
 const queryActive = computed(() => !isQueryEmpty(queryCounts, queryColorless.value))
 
-// 點一下加一個，點到上限就歸零 —— 一顆圖示同時是「加」跟「清掉這一種」，不必為了減一
-// 再擺一排按鈕。上限是這組骰真的擲得出來的最大量，所以按不出一個答案必然是 0% 的查詢。
-function cycleQuery(type) {
-  const max = maxOf(probCombos.value, type)
-  if (max === 0) return
-  const next = (queryCounts[type] || 0) + 1
-  queryCounts[type] = next > max ? 0 : next
+// 上限是這組骰真的擲得出來的最大量。問「火5」而骰組最多三個火，答案是 0% —— 正確，但
+// 那是一個按出來的死路：玩家會以為自己點錯了，而不是發現這組骰湊不到。所以加號到頂就
+// 停住並且變灰，讓「按不下去」本身就是答案。
+function queryMax(type) {
+  return maxOf(probCombos.value, type)
 }
 
-function cycleQueryColorless() {
-  const max = maxOf(probCombos.value, COLORLESS)
-  if (max === 0) return
-  const next = queryColorless.value + 1
-  queryColorless.value = next > max ? 0 : next
+// 加減各自一顆鍵，而不是一顆鍵循環到底再歸零。循環的問題在回頭：從 3 要退到 2 得再點
+// 三下繞一圈，而配骰的人本來就會前後試 —— 減一是這個畫面最常做的事之一。
+function stepQuery(type, delta) {
+  const next = (queryCounts[type] || 0) + delta
+  queryCounts[type] = Math.max(0, Math.min(next, queryMax(type)))
+}
+
+function stepQueryColorless(delta) {
+  const next = queryColorless.value + delta
+  queryColorless.value = Math.max(0, Math.min(next, queryMax(COLORLESS)))
+}
+
+// 加減鍵的樣式。尺寸與寫法照 MoveOddsView 的擲骰次數那組 —— 同一個畫面裡兩處在做同一
+// 件事，長得不一樣會讓人以為它們行為也不一樣。到頂／到底時變灰而不是消失：按鍵位置固定，
+// 整排才不會在加減之間跳動。
+function stepBtnStyle(disabled) {
+  return {
+    width: '1rem', height: '1rem', lineHeight: 1, padding: 0,
+    border: '1px solid var(--line)', borderRadius: '0.25rem',
+    background: '#fff', fontWeight: 800,
+    color: disabled ? 'var(--line)' : 'var(--ink)',
+    cursor: disabled ? 'default' : 'pointer',
+    opacity: disabled ? 0.5 : 1
+  }
 }
 
 function clearQuery() {
@@ -952,41 +969,71 @@ async function exportProbImage() {
          是用來瀏覽的 —— 帶著問題來的人不該先捲過兩百列才找得到地方問。
          放在 probTableRef 外面，所以不會被拍進分享圖裡（圖上是整張表，不是某一次查詢）。 -->
     <div style="width:100%; max-width:40rem; padding:0 0.625rem 0.625rem;">
-      <div style="display:flex; align-items:center; gap:0.375rem; flex-wrap:wrap;">
-        <span style="font-size:0.75rem; font-weight:800; color:var(--sub); flex-shrink:0;">{{ t('diceBuilder.probQueryLabel') }}</span>
+      <div style="display:flex; align-items:flex-start; gap:0.375rem; flex-wrap:wrap;">
+        <!-- 整排上緣對齊：每個單位是「圖示＋加減」兩層，置中會讓標籤與清除鍵掉到兩層
+             中間，看起來跟誰都沒有對齊。標籤本身再往下挪半行，跟圖示的視覺中線對上。 -->
+        <span style="font-size:0.75rem; font-weight:800; color:var(--sub); flex-shrink:0; margin-top:0.375rem;">{{ t('diceBuilder.probQueryLabel') }}</span>
 
+        <!-- 圖示在上、加減在下，而不是排成一橫條：九種屬性各佔一條的話，手機上要捲兩三排
+             才看得完，而這一排的用途是一眼挑出要查哪幾種。 -->
         <div
           v-for="ty in diceHaveTypes"
           :key="ty"
-          @click="cycleQuery(ty)"
-          :style="{
-            position: 'relative', width: '1.75rem', height: '1.75rem', borderRadius: '0.375rem',
-            background: '#fff', cursor: 'pointer',
-            border: (queryCounts[ty] || 0) > 0 ? '0.1875rem solid #FF8A3E' : '0.125rem solid var(--line)'
-          }"
+          style="display:flex; flex-direction:column; align-items:center; gap:0.1875rem;"
         >
-          <img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty" style="border-radius:0.25rem;">
-          <!-- 個數印在角落而不是旁邊：一排圖示本來就擠，數字另開一格會讓每一顆佔掉兩倍寬。 -->
-          <span
-            v-if="(queryCounts[ty] || 0) > 0"
-            style="position:absolute; right:-0.25rem; bottom:-0.25rem; min-width:0.875rem; height:0.875rem; padding:0 0.1875rem; border-radius:0.4375rem; background:#FF8A3E; color:#fff; font-size:0.5625rem; font-weight:800; line-height:0.875rem; text-align:center;"
-          >{{ queryCounts[ty] }}</span>
+          <div
+            :style="{
+              width: '1.75rem', height: '1.75rem', borderRadius: '0.375rem', background: '#fff',
+              border: (queryCounts[ty] || 0) > 0 ? '0.1875rem solid #FF8A3E' : '0.125rem solid var(--line)'
+            }"
+          >
+            <img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty" style="border-radius:0.25rem;">
+          </div>
+          <div style="display:flex; align-items:center; gap:0.125rem; font-size:0.625rem; font-weight:800;">
+            <button
+              type="button"
+              @click="stepQuery(ty, -1)"
+              :disabled="(queryCounts[ty] || 0) <= 0"
+              :style="stepBtnStyle((queryCounts[ty] || 0) <= 0)"
+            >−</button>
+            <span :style="{ minWidth: '0.75rem', textAlign: 'center', color: (queryCounts[ty] || 0) > 0 ? 'var(--ink)' : 'var(--sub)' }">{{ queryCounts[ty] || 0 }}</span>
+            <button
+              type="button"
+              @click="stepQuery(ty, 1)"
+              :disabled="(queryCounts[ty] || 0) >= queryMax(ty)"
+              :style="stepBtnStyle((queryCounts[ty] || 0) >= queryMax(ty))"
+            >+</button>
+          </div>
         </div>
 
         <!-- 無色跟九個型別分開擺，中間留一道縫：它不是一種晶片，混在圖示裡會被當成漏看了一張。 -->
-        <div
-          @click="cycleQueryColorless"
-          :style="{
-            height: '1.75rem', marginLeft: '0.25rem', padding: '0 0.4375rem', borderRadius: '0.375rem',
-            display: 'flex', alignItems: 'center', gap: '0.1875rem', background: '#fff', cursor: 'pointer',
-            fontSize: '0.625rem', fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap',
-            border: queryColorless > 0 ? '0.1875rem solid #FF8A3E' : '0.125rem solid var(--line)'
-          }"
-        >
-          {{ t('diceBuilder.probQueryColorless') }}<span v-if="queryColorless > 0">{{ queryColorless }}</span>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:0.1875rem; margin-left:0.25rem;">
+          <div
+            :style="{
+              height: '1.75rem', padding: '0 0.4375rem', borderRadius: '0.375rem',
+              display: 'flex', alignItems: 'center', background: '#fff',
+              fontSize: '0.625rem', fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap',
+              border: queryColorless > 0 ? '0.1875rem solid #FF8A3E' : '0.125rem solid var(--line)'
+            }"
+          >{{ t('diceBuilder.probQueryColorless') }}</div>
+          <div style="display:flex; align-items:center; gap:0.125rem; font-size:0.625rem; font-weight:800;">
+            <button
+              type="button"
+              @click="stepQueryColorless(-1)"
+              :disabled="queryColorless <= 0"
+              :style="stepBtnStyle(queryColorless <= 0)"
+            >−</button>
+            <span :style="{ minWidth: '0.75rem', textAlign: 'center', color: queryColorless > 0 ? 'var(--ink)' : 'var(--sub)' }">{{ queryColorless }}</span>
+            <button
+              type="button"
+              @click="stepQueryColorless(1)"
+              :disabled="queryColorless >= queryMax(COLORLESS)"
+              :style="stepBtnStyle(queryColorless >= queryMax(COLORLESS))"
+            >+</button>
+          </div>
         </div>
 
-        <button v-if="queryActive" class="btn secondary" style="height:1.75rem; padding:0 0.5rem; font-size:0.625rem;" @click="clearQuery">
+        <button v-if="queryActive" class="btn secondary" style="height:1.75rem; padding:0 0.5rem; font-size:0.625rem; margin-left:0.25rem;" @click="clearQuery">
           {{ t('diceBuilder.probQueryClear') }}
         </button>
       </div>
