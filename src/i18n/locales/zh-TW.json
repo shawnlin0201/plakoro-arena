@@ -561,6 +561,11 @@
     "probGroupLabel": "依數量排序",
     "probGroupTotal": "總能量",
     "probGroupTotalHint": "※ 總能量只是下限：招式費用上的顏色仍須對得上，只有全無色費用才等同於打得出來。",
+    "probQueryLabel": "查詢",
+    "probQueryColorless": "無色",
+    "probQueryClear": "清除",
+    "probQueryResult": "擲出「{query} 以上」的機率",
+    "probQueryHint": "※ 「以上」：查火2 時，擲出三個火、四個火都算在內 —— 一招要兩個火，擲多了一樣付得起。",
     "moveOddsButton": "招式機率",
     "moveOdds": {
       "title": "招式成功機率",

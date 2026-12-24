@@ -9,6 +9,8 @@ import ChipIcon from './ChipIcon.vue'
 import { pureDie } from '../../game/suggestedDice'
 import { loadSavedSets, saveSets } from '../../data/diceBuilderMemory'
 import { exportElementAsPng } from '../../data/exportImage'
+import { COLORLESS } from '../../game/energyPayment'
+import { countMatchingCombos, isQueryEmpty, maxOf, queryToCost } from '../../game/typeQuery'
 
 // Three.js + cannon-es (pulled in by DiceRoll3DCanvas and diceTextures) add roughly 600kB to
 // the bundle — code-split so only players who actually open the dice builder and roll pay
@@ -696,6 +698,66 @@ const groupedProbCombos = computed(() => {
   return list
 })
 
+// 指定組合查詢：「火1鬥2 的機率是多少」。
+//
+// 上面那兩個工具各自只回答一半。「只看」挑的是哪些屬性可以出現，不是要幾個；「依數量
+// 排序」一次只能挑一種屬性。而讀一張招式費用時問的本來就是兩種以上一起問 —— 火1鬥2 的
+// 招，這組骰打不打得出來。
+//
+// 語意是「以上」：一招要三個火，擲出四個火一樣付得起。所以它接的是 canPayCost，跟招式
+// 機率那邊算成功率用的是同一支函式 —— 兩個畫面對同一個問題不會給出兩個數字。
+const queryCounts = reactive({})
+const queryColorless = ref(0)
+
+const queryCost = computed(() => queryToCost(queryCounts, queryColorless.value))
+const queryActive = computed(() => !isQueryEmpty(queryCounts, queryColorless.value))
+
+// 點一下加一個，點到上限就歸零 —— 一顆圖示同時是「加」跟「清掉這一種」，不必為了減一
+// 再擺一排按鈕。上限是這組骰真的擲得出來的最大量，所以按不出一個答案必然是 0% 的查詢。
+function cycleQuery(type) {
+  const max = maxOf(probCombos.value, type)
+  if (max === 0) return
+  const next = (queryCounts[type] || 0) + 1
+  queryCounts[type] = next > max ? 0 : next
+}
+
+function cycleQueryColorless() {
+  const max = maxOf(probCombos.value, COLORLESS)
+  if (max === 0) return
+  const next = queryColorless.value + 1
+  queryColorless.value = next > max ? 0 : next
+}
+
+function clearQuery() {
+  Object.keys(queryCounts).forEach(k => { delete queryCounts[k] })
+  queryColorless.value = 0
+}
+
+// 每一組骰各自的命中次數。分母是各自的總擲法 —— 兩組顆數不同時它們不一樣大。
+const queryResults = computed(() => {
+  if (!queryActive.value) return null
+  return sets.value.map((_, si) => countMatchingCombos(probCombos.value, queryCost.value, si))
+})
+
+// 查詢條件寫成人看得懂的一行，例如「火1 鬥2 以上」。數字單獨存在時沒有單位，點了三顆
+// 圖示之後畫面上就是三個數字，分不出哪個是哪個屬性的 —— 這一行是拿來覆述「你問的是什麼」。
+const queryLabel = computed(() => {
+  const parts = CHIP_TYPES
+    .filter(ty => (queryCounts[ty] || 0) > 0)
+    .map(ty => `${typeShort(ty)}${queryCounts[ty]}`)
+  if (queryColorless.value > 0) parts.push(`${typeShort(COLORLESS)}${queryColorless.value}`)
+  return parts.join(' ')
+})
+
+// 查不到就退回原本的屬性名，不是把 key 印出來。跟 MoveOddsView 同一個理由：表上少一個
+// 屬性時，畫面（以及分享出去的圖）會出現 "typeShort.ドラゴン" 這種字串，而那種漏字可以
+// 很久都沒人發現。
+function typeShort(type) {
+  const key = `typeShort.${type}`
+  const label = t(key)
+  return label === key ? type : label
+}
+
 // 分母是「這一組」的總擲法。兩組骰子數不同的時候它們不一樣大，所以要指名是哪一組
 // —— 用同一個分母去除，比較出來的百分比會是錯的。
 function totalRolls(si) {
@@ -749,6 +811,7 @@ function openProbTable() {
   probFilterTypes.value = []
   groupByType.value = null
   expandedGroupCounts.clear()
+  clearQuery()
 }
 
 // Snapshots the dice grid (every set, every face) as a PNG, so a build can be shared as a
@@ -882,6 +945,78 @@ async function exportProbImage() {
           <input type="checkbox" v-model="showCounts" style="width:0.75rem; height:0.75rem; margin:0;">
           {{ t('diceBuilder.showCountsLabel') }}
         </label>
+      </div>
+    </div>
+
+    <!-- 指定組合查詢。擺在表的上面而不是下面：它回答的是一個明確的問題，而底下那張表
+         是用來瀏覽的 —— 帶著問題來的人不該先捲過兩百列才找得到地方問。
+         放在 probTableRef 外面，所以不會被拍進分享圖裡（圖上是整張表，不是某一次查詢）。 -->
+    <div style="width:100%; max-width:40rem; padding:0 0.625rem 0.625rem;">
+      <div style="display:flex; align-items:center; gap:0.375rem; flex-wrap:wrap;">
+        <span style="font-size:0.75rem; font-weight:800; color:var(--sub); flex-shrink:0;">{{ t('diceBuilder.probQueryLabel') }}</span>
+
+        <div
+          v-for="ty in diceHaveTypes"
+          :key="ty"
+          @click="cycleQuery(ty)"
+          :style="{
+            position: 'relative', width: '1.75rem', height: '1.75rem', borderRadius: '0.375rem',
+            background: '#fff', cursor: 'pointer',
+            border: (queryCounts[ty] || 0) > 0 ? '0.1875rem solid #FF8A3E' : '0.125rem solid var(--line)'
+          }"
+        >
+          <img :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty" style="border-radius:0.25rem;">
+          <!-- 個數印在角落而不是旁邊：一排圖示本來就擠，數字另開一格會讓每一顆佔掉兩倍寬。 -->
+          <span
+            v-if="(queryCounts[ty] || 0) > 0"
+            style="position:absolute; right:-0.25rem; bottom:-0.25rem; min-width:0.875rem; height:0.875rem; padding:0 0.1875rem; border-radius:0.4375rem; background:#FF8A3E; color:#fff; font-size:0.5625rem; font-weight:800; line-height:0.875rem; text-align:center;"
+          >{{ queryCounts[ty] }}</span>
+        </div>
+
+        <!-- 無色跟九個型別分開擺，中間留一道縫：它不是一種晶片，混在圖示裡會被當成漏看了一張。 -->
+        <div
+          @click="cycleQueryColorless"
+          :style="{
+            height: '1.75rem', marginLeft: '0.25rem', padding: '0 0.4375rem', borderRadius: '0.375rem',
+            display: 'flex', alignItems: 'center', gap: '0.1875rem', background: '#fff', cursor: 'pointer',
+            fontSize: '0.625rem', fontWeight: 800, color: 'var(--ink)', whiteSpace: 'nowrap',
+            border: queryColorless > 0 ? '0.1875rem solid #FF8A3E' : '0.125rem solid var(--line)'
+          }"
+        >
+          {{ t('diceBuilder.probQueryColorless') }}<span v-if="queryColorless > 0">{{ queryColorless }}</span>
+        </div>
+
+        <button v-if="queryActive" class="btn secondary" style="height:1.75rem; padding:0 0.5rem; font-size:0.625rem;" @click="clearQuery">
+          {{ t('diceBuilder.probQueryClear') }}
+        </button>
+      </div>
+
+      <!-- 答案。沒問就不顯示 —— 空查詢的答案是 100%，而那個數字會被讀成「我查到了」。 -->
+      <div
+        v-if="queryActive"
+        style="margin-top:0.5rem; padding:0.5rem 0.625rem; border-radius:0.5rem; background:rgba(255,138,62,0.1); border:0.125rem solid rgba(255,138,62,0.35);"
+      >
+        <div style="font-size:0.6875rem; font-weight:800; color:var(--sub); margin-bottom:0.25rem;">
+          {{ t('diceBuilder.probQueryResult', { query: queryLabel }) }}
+        </div>
+        <div style="display:flex; flex-direction:column; gap:0.1875rem;">
+          <div
+            v-for="(label, si) in setLabels"
+            :key="si"
+            style="display:flex; align-items:baseline; justify-content:space-between; gap:0.625rem;"
+          >
+            <span v-if="hasCompare" style="font-size:0.6875rem; font-weight:800; color:var(--sub);">{{ t('diceBuilder.set', { label }) }}</span>
+            <span v-else></span>
+            <span style="font-size:1rem; font-weight:900; color:var(--ink); font-variant-numeric:tabular-nums;">
+              <span v-if="showCounts" style="font-size:0.6875rem; font-weight:800; color:var(--sub); margin-right:0.375rem;">{{ queryResults[si] }}/{{ totalRolls(si) }}</span>{{ pct(queryResults[si], si) }}%
+            </span>
+          </div>
+        </div>
+        <!-- 「以上」要寫出來。查「火2」而畫面給的是含三個火、四個火的總和，不說的話很容易
+             被讀成「剛好兩個火」—— 兩個數字都存在，而且差很多。 -->
+        <div style="font-size:0.625rem; font-weight:700; color:var(--sub); margin-top:0.3125rem; line-height:1.5;">
+          {{ t('diceBuilder.probQueryHint') }}
+        </div>
       </div>
     </div>
 

@@ -561,6 +561,11 @@
     "probGroupLabel": "Sort by count",
     "probGroupTotal": "Total",
     "probGroupTotalHint": "Total energy is a floor only — a move’s cost still has to match by type. It equals \"castable\" only for an all-colorless cost.",
+    "probQueryLabel": "Query",
+    "probQueryColorless": "Colorless",
+    "probQueryClear": "Clear",
+    "probQueryResult": "Chance of rolling {query} or more",
+    "probQueryHint": "“Or more”: querying 2 fire also counts rolls of 3 or 4 fire — a move costing 2 fire is still payable when you roll extra.",
     "moveOddsButton": "Move Odds",
     "moveOdds": {
       "title": "Move Odds",

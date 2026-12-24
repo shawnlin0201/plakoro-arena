@@ -561,6 +561,11 @@
     "probGroupLabel": "個数で並び替え",
     "probGroupTotal": "合計",
     "probGroupTotalHint": "※ 合計エネルギーは下限です。ワザのコストはタイプも合う必要があり、無色のみのコストでなければ「出せる」とは限りません。",
+    "probQueryLabel": "検索",
+    "probQueryColorless": "無色",
+    "probQueryClear": "クリア",
+    "probQueryResult": "「{query} 以上」が出る確率",
+    "probQueryHint": "※「以上」です。火2 で検索すると、火3・火4 も含まれます —— コストが火2 のワザは、多く出ても払えます。",
     "moveOddsButton": "ワザ成功率",
     "moveOdds": {
       "title": "ワザ成功率",
