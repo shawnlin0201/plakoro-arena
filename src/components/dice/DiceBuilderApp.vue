@@ -756,14 +756,15 @@ const queryResults = computed(() => {
   return sets.value.map((_, si) => countMatchingCombos(probCombos.value, queryCost.value, si))
 })
 
-// 查詢條件寫成人看得懂的一行，例如「火1 鬥2 以上」。數字單獨存在時沒有單位，點了三顆
-// 圖示之後畫面上就是三個數字，分不出哪個是哪個屬性的 —— 這一行是拿來覆述「你問的是什麼」。
-const queryLabel = computed(() => {
-  const parts = CHIP_TYPES
-    .filter(ty => (queryCounts[ty] || 0) > 0)
-    .map(ty => `${typeShort(ty)}${queryCounts[ty]}`)
-  if (queryColorless.value > 0) parts.push(`${typeShort(COLORLESS)}${queryColorless.value}`)
-  return parts.join(' ')
+// 查的那幾顆攤成一排，一個數量一顆 —— 兩個火就是兩顆火。跟底下每一列同一種長相，
+// 所以查詢的答案讀起來是表上多出來的一列，而不是另一種要先看懂的東西。
+const queryFaces = computed(() => {
+  const faces = []
+  CHIP_TYPES.forEach(ty => {
+    for (let i = 0; i < (queryCounts[ty] || 0); i++) faces.push(ty)
+  })
+  for (let i = 0; i < queryColorless.value; i++) faces.push(COLORLESS)
+  return faces
 })
 
 // 查不到就退回原本的屬性名，不是把 key 印出來。跟 MoveOddsView 同一個理由：表上少一個
@@ -1038,31 +1039,39 @@ async function exportProbImage() {
         </button>
       </div>
 
-      <!-- 答案。沒問就不顯示 —— 空查詢的答案是 100%，而那個數字會被讀成「我查到了」。 -->
+      <!-- 答案。長相跟底下每一列一樣：左邊是查的那幾顆攤成一排，右邊是百分比，欄寬也用
+           同一個 figureColWidth，所以兩組骰並列時數字跟底下對得齊。
+
+           沒問就不顯示 —— 空查詢的答案是 100%，而那個數字會被讀成「我查到了」。 -->
       <div
         v-if="queryActive"
-        style="margin-top:0.5rem; padding:0.5rem 0.625rem; border-radius:0.5rem; background:rgba(255,138,62,0.1); border:0.125rem solid rgba(255,138,62,0.35);"
+        style="margin-top:0.5rem; display:flex; align-items:center; justify-content:space-between; gap:0.625rem; padding:0.375rem 0.5rem; border-radius:0.5rem; background:rgba(255,138,62,0.12); border:0.125rem solid rgba(255,138,62,0.4);"
       >
-        <div style="font-size:0.6875rem; font-weight:800; color:var(--sub); margin-bottom:0.25rem;">
-          {{ t('diceBuilder.probQueryResult', { query: queryLabel }) }}
+        <div style="display:flex; align-items:center; gap:0.375rem; flex-wrap:wrap; min-width:0;">
+          <div style="display:flex; gap:0.1875rem; flex-wrap:wrap;">
+            <div
+              v-for="(ty, ti) in queryFaces"
+              :key="ti"
+              style="width:1.5rem; height:1.5rem; border-radius:0.3125rem; overflow:hidden; background:#fff; border:0.09375rem solid var(--line); flex-shrink:0; display:flex; align-items:center; justify-content:center;"
+            >
+              <!-- 無色沒有晶片，所以沒有圖 —— 用同尺寸的字格頂上，整排才不會缺一塊。 -->
+              <span v-if="ty === COLORLESS" style="font-size:0.625rem; font-weight:900; color:var(--sub);">{{ typeShort(COLORLESS) }}</span>
+              <img v-else :src="asset(`image/ICON/${ty}.png`)" class="img-icon" :alt="ty">
+            </div>
+          </div>
+          <span style="font-size:0.6875rem; font-weight:800; color:var(--sub); white-space:nowrap;">{{ t('diceBuilder.probQueryResult') }}</span>
         </div>
-        <div style="display:flex; flex-direction:column; gap:0.1875rem;">
+
+        <div style="display:flex; gap:0.5rem; flex-shrink:0;">
           <div
             v-for="(label, si) in setLabels"
             :key="si"
-            style="display:flex; align-items:baseline; justify-content:space-between; gap:0.625rem;"
+            :style="{ width: figureColWidth, textAlign: 'right', whiteSpace: 'nowrap' }"
           >
-            <span v-if="hasCompare" style="font-size:0.6875rem; font-weight:800; color:var(--sub);">{{ t('diceBuilder.set', { label }) }}</span>
-            <span v-else></span>
-            <span style="font-size:1rem; font-weight:900; color:var(--ink); font-variant-numeric:tabular-nums;">
-              <span v-if="showCounts" style="font-size:0.6875rem; font-weight:800; color:var(--sub); margin-right:0.375rem;">{{ queryResults[si] }}/{{ totalRolls(si) }}</span>{{ pct(queryResults[si], si) }}%
-            </span>
+            <span v-if="hasCompare" style="font-size:0.625rem; font-weight:800; color:var(--sub); margin-right:0.25rem;">{{ label }}</span>
+            <span v-if="showCounts" style="font-size:0.6875rem; font-weight:600; color:var(--sub); margin-right:0.25rem;">{{ queryResults[si] }}/{{ totalRolls(si) }}</span>
+            <span style="font-size:0.875rem; font-weight:900; color:var(--ink); font-variant-numeric:tabular-nums;">{{ pct(queryResults[si], si) }}%</span>
           </div>
-        </div>
-        <!-- 「以上」要寫出來。查「火2」而畫面給的是含三個火、四個火的總和，不說的話很容易
-             被讀成「剛好兩個火」—— 兩個數字都存在，而且差很多。 -->
-        <div style="font-size:0.625rem; font-weight:700; color:var(--sub); margin-top:0.3125rem; line-height:1.5;">
-          {{ t('diceBuilder.probQueryHint') }}
         </div>
       </div>
     </div>

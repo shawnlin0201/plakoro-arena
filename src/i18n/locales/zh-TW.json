@@ -564,8 +564,7 @@
     "probQueryLabel": "查詢",
     "probQueryColorless": "無色",
     "probQueryClear": "清除",
-    "probQueryResult": "擲出「{query} 以上」的機率",
-    "probQueryHint": "※ 「以上」：查火2 時，擲出三個火、四個火都算在內 —— 一招要兩個火，擲多了一樣付得起。",
+    "probQueryResult": "符合此條件的機率",
     "moveOddsButton": "招式機率",
     "moveOdds": {
       "title": "招式成功機率",

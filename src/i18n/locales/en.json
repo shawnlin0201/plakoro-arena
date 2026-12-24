@@ -564,8 +564,7 @@
     "probQueryLabel": "Query",
     "probQueryColorless": "Colorless",
     "probQueryClear": "Clear",
-    "probQueryResult": "Chance of rolling {query} or more",
-    "probQueryHint": "“Or more”: querying 2 fire also counts rolls of 3 or 4 fire — a move costing 2 fire is still payable when you roll extra.",
+    "probQueryResult": "Chance of meeting this",
     "moveOddsButton": "Move Odds",
     "moveOdds": {
       "title": "Move Odds",
