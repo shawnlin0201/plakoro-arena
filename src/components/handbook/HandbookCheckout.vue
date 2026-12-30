@@ -305,6 +305,29 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
         <h2 class="hc-title">{{ t('handbook.termsTitle') }}</h2>
 
         <p class="hc-msg hc-left">{{ t('handbook.termsIntro') }}</p>
+
+        <!--
+          他買的到底是什麼。
+
+          擺在無條件解除權那段**之前** —— 「這份東西是誰做的、我付的是什麼錢」要先講，
+          退不退得了是下一個問題。順序反過來等於先談條件再說明商品。
+
+          這一條在付款畫面上講，而不是只放在頁尾：會產生「我以為我在跟官方買」這種爭議
+          的，就是掏錢的那一刻。頁尾的聲明救不了已經付完款的人。
+        -->
+        <p class="hc-key hc-unofficial">{{ t('handbook.termsUnofficial') }}</p>
+
+        <!--
+          這筆錢拿去做什麼。
+
+          講清楚是成本回收加社群回饋，而不是靠別人的角色名牟利 —— 在同人專案的脈絡裡
+          那是有意義的事實，不只是好聽話。
+
+          但它是對消費者的陳述，不是文案修辭：寫了就要做得到。哪天餘額不再買獎品了，
+          這句要先改掉，不是等人來問。
+        -->
+        <p class="hc-msg hc-left">{{ t('handbook.termsFeeUse') }}</p>
+
         <p class="hc-key">{{ t('handbook.termsNoRefund') }}</p>
         <p class="hc-msg hc-left">{{ t('handbook.termsStillOk') }}</p>
         <p class="hc-msg hc-left">{{ t('handbook.termsPeriod', { date: endsOn }) }}</p>
@@ -546,6 +569,10 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
   line-height: 1.8;
   color: #8A4718;
 }
+/* 非官方聲明跟不可解除那段用同一個底色塊，但不搶它的重量 —— 兩段都要讀，
+   而真正會被誤解的是「不能退」，所以那一段維持原本的強調。 */
+.hc-unofficial { font-weight: 400; }
+
 /* 條款頁的明細比上一頁緊一點 —— 這裡不是在介紹商品，是在確認數字。 */
 .hc-terms-rows { margin-top: 1rem; margin-bottom: 0.75rem; }
 .hc-nocode {
