@@ -309,6 +309,43 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
         <p class="hc-msg hc-left">{{ t('handbook.termsStillOk') }}</p>
         <p class="hc-msg hc-left">{{ t('handbook.termsPeriod', { date: endsOn }) }}</p>
 
+        <!--
+          錢離開之前再列一次買什麼、付多少。
+
+          數字全部來自同一個 quote（伺服器算的），所以跟上一頁列的不可能對不起來 ——
+          這裡重列的是版面，不是算式。
+
+          為什麼要重列：方案、期間、折扣碼在上一頁是三個分開的欄位，而「前往付款」只有
+          一顆按鈕。少填一張折扣碼不會有任何提示，按下去的下一秒人就在綠界了，那時要
+          回頭只能放生一筆未付款的訂單重開一張。
+        -->
+        <dl class="hc-rows hc-terms-rows">
+          <div>
+            <dt>{{ t('handbook.coPlan') }}</dt>
+            <dd>{{ planName }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('handbook.coPeriod') }}</dt>
+            <dd>{{ t(`handbook.period.${period.key}`) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('handbook.coListed') }}</dt>
+            <dd>NT$ {{ listed }}</dd>
+          </div>
+          <div :class="{ 'hc-cut': discount }">
+            <dt>
+              {{ t('handbook.couponDiscount') }}
+              <span v-if="discount" class="hc-codetag">{{ applied.code }}</span>
+            </dt>
+            <dd>{{ discount ? `−NT$ ${discount}` : 'NT$ 0' }}</dd>
+          </div>
+          <div class="hc-total">
+            <dt>{{ t('handbook.coTotal') }}</dt>
+            <dd>NT$ {{ amount }}</dd>
+          </div>
+        </dl>
+        <p v-if="!discount" class="hc-nocode">{{ t('handbook.termsNoCoupon') }}</p>
+
         <label class="hc-agree">
           <input v-model="agreed" type="checkbox">
           <span>{{ t('handbook.termsAgree') }}</span>
@@ -317,6 +354,9 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
         <button class="hc-cta" :disabled="!agreed" @click="startPayment">
           {{ t('handbook.termsCta', { n: amount }) }}
         </button>
+        <!-- 右上角的 ✕ 看起來像「關掉整個結帳」。要填折扣碼的人需要一條寫明是「回去改」
+             的路，而不是猜那個叉會把他丟到哪裡。 -->
+        <button class="hc-back" @click="state = 'idle'">{{ t('common.back') }}</button>
       </template>
 
       <template v-else-if="state === 'paying' || state === 'checking'">
@@ -506,6 +546,30 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
   line-height: 1.8;
   color: #8A4718;
 }
+/* 條款頁的明細比上一頁緊一點 —— 這裡不是在介紹商品，是在確認數字。 */
+.hc-terms-rows { margin-top: 1rem; margin-bottom: 0.75rem; }
+.hc-nocode {
+  margin: 0 0 0.75rem;
+  font-size: 0.75rem;
+  color: var(--muted, #6b6f63);
+  text-align: left;
+  line-height: 1.6;
+}
+/* 返回是次要動作：看得見、按得到，但不跟付款搶。 */
+.hc-back {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.625rem;
+  background: none;
+  border: 0;
+  color: var(--muted, #6b6f63);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.hc-back:hover { text-decoration: underline; }
+
 .hc-agree {
   display: flex;
   align-items: flex-start;

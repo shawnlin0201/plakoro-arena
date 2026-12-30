@@ -1,6 +1,8 @@
 <script setup>
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { MODE_PATHS } from './router'
 import { useCharacterData } from './composables/useCharacterData'
 import { preloadBattleBackdrops } from './data/imagePreload'
 import { useBattleState } from './composables/useBattleState'
@@ -76,7 +78,17 @@ provide('online', online)
 const state = battle.state
 const { isLoading, loadError } = characterData
 
-const mode = ref(null)
+/**
+ * 現在在哪一個畫面。
+ *
+ * 從 ref 改成「讀路由」：網址才是唯一的事實來源。這樣分享得出去、上一頁會回到上一個
+ * 畫面（而不是離開整個站），而且付款導回那種帶網址的流程終於有東西可以指。
+ *
+ * 模板一行都沒改 —— 它原本就只讀 mode。
+ */
+const route = useRoute()
+const router = useRouter()
+const mode = computed(() => route.meta?.mode ?? null)
 const appVersion = __APP_VERSION__
 
 // Held back from release: the bar breaks its own layout mid-turn and has not been looked at
@@ -95,13 +107,15 @@ function openMode(key, request = null) {
   // 每次從首頁進對戰都重問一次骰子模式。連線對戰是在這個畫面裡開房的，開了房會自己
   // 定成虛擬骰（見 useOnlineRoom），所以清掉不會擋到連線那條路。
   if (key === 'duel') battle.setDiceMode(null)
-  mode.value = key
+  // 沒有對應網址的 key 一律當首頁。以前寫錯一個字只是畫面空白，現在會導到不存在的
+  // 路由，而那比空白更難查。
+  router.push(MODE_PATHS[key] ?? '/')
 }
 
 function leaveMode() {
   const back = modeRequest.value ? modeRequest.value.from : null
   modeRequest.value = null
-  mode.value = back || null
+  router.push(back ? (MODE_PATHS[back] ?? '/') : '/')
 }
 
 // 綠界付完款會把人導回根網址加 ?ecpay=<訂單編號>。這裡認出來，直接開到手冊並把單號
@@ -117,7 +131,10 @@ const ecpayOrder = ref((() => {
   history.replaceState(null, '', location.pathname + location.hash)
   return no
 })())
-if (ecpayOrder.value) mode.value = 'handbook'
+// 綠界導回的是 /plakoro-arena/?ecpay=<單號>（query 在 hash 前面），所以這裡還是要
+// 自己把人帶到手冊 —— 路由讀不到那個參數。replace 而不是 push：那一趟不該留在
+// 上一頁的歷史裡。
+if (ecpayOrder.value) router.replace(MODE_PATHS.handbook)
 
 // The duel and solo modes fill the screen and have no back button of their own (unlike the
 // dice builder and store info, which each end their own flow), so they get a shared one here.

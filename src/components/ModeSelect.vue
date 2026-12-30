@@ -9,7 +9,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isAdminAccount, isAdminMode } from '../data/adminSession'
 import { isBeta } from '../data/betaMode'
 // 這個畫面有兩個地方會開社群（選單卡片與角落的標記），條款第八條也用同一個網址。
-import { LINE_COMMUNITY_URL as LINE_URL } from '../data/community'
+import { LINE_COMMUNITY_URL as LINE_URL, SITE_URL } from '../data/community'
 import { shopOpen } from '../data/handbookTiers'
 import { giftCount, hasGifts, refreshGifts } from '../data/gifts'
 import { refreshAnnouncements, unreadCount } from '../data/announcements'
@@ -76,6 +76,8 @@ const MODES = [
   // A link out, not a mode. `url` is what tells the menu to render an anchor instead of a
   // button — the card looks the same either way, but one changes screen and one leaves.
   { key: 'line', url: LINE_URL },
+  // 官網。擺在官方 Line 旁邊 —— 兩張都是「離開工具、去社群那邊」，而不是工具本身。
+  { key: 'site', url: SITE_URL },
   // `group` moves a mode one level down. The top level is what a player opens the app to do;
   // these three are things an organiser or a theorycrafter comes looking for, and keeping them
   // up front pushed the front page past the point where every card still fit.
