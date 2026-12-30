@@ -317,6 +317,17 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
         -->
         <p class="hc-key hc-unofficial">{{ t('handbook.termsUnofficial') }}</p>
 
+        <!--
+          這筆錢拿去做什麼。
+
+          講清楚是成本回收加社群回饋，而不是靠別人的角色名牟利 —— 在同人專案的脈絡裡
+          那是有意義的事實，不只是好聽話。
+
+          但它是對消費者的陳述，不是文案修辭：寫了就要做得到。哪天餘額不再買獎品了，
+          這句要先改掉，不是等人來問。
+        -->
+        <p class="hc-msg hc-left">{{ t('handbook.termsFeeUse') }}</p>
+
         <p class="hc-key">{{ t('handbook.termsNoRefund') }}</p>
         <p class="hc-msg hc-left">{{ t('handbook.termsStillOk') }}</p>
         <p class="hc-msg hc-left">{{ t('handbook.termsPeriod', { date: endsOn }) }}</p>
